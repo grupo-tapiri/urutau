@@ -46,6 +46,7 @@ import {
   downloadUrutauWindowsInstaller
 } from './UrutauWindowsExplorerModal';
 import { offlineSyncEngine } from '../services/offlineSyncEngine';
+import { useDynamicBranding } from '../shared/hooks/useDynamicBranding';
 
 interface UrutauLandingPageProps {
   companyName?: string;
@@ -423,9 +424,26 @@ export function UrutauLandingPage({
     });
   };
 
+  const dynamicBranding = useDynamicBranding({
+    companyId: Number(currentUser?.empresa_id || currentUser?.empresas_ids?.[0] || 0) || null
+  });
+  const effectiveLandingLogo = brandConfig.logoDataUrl || dynamicBranding.logoUrl;
+
   return (
-    <div className="min-h-screen w-full text-[#F8FAFC] flex flex-col selection:bg-[#10B981] selection:text-[#04120C]">
-      <header className="sticky top-0 z-50 w-full bg-[#04161A]/95 backdrop-blur-xl border-b border-[#10B981]/25 px-4 sm:px-8 py-3 flex items-center justify-between gap-4">
+    <div
+      className="min-h-screen w-full bg-black text-[#F8FAFC] flex flex-col selection:bg-[#10B981] selection:text-[#04120C]"
+      style={
+        dynamicBranding.backgroundUrl
+          ? {
+              backgroundImage: `linear-gradient(180deg, rgba(0, 0, 0, 0.82), rgba(17, 24, 39, 0.94)), url(${dynamicBranding.backgroundUrl})`,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+              backgroundAttachment: 'fixed'
+            }
+          : undefined
+      }
+    >
+      <header className="sticky top-0 z-50 w-full bg-gray-900/95 backdrop-blur-xl border-b border-slate-800 px-4 sm:px-8 py-3 flex items-center justify-between gap-4">
         <button
           type="button"
           onClick={scrollToPersonalizacao}
@@ -435,6 +453,7 @@ export function UrutauLandingPage({
           <SystemSlotImage
             slot="topo_painel"
             brandConfig={brandConfig}
+            dynamicLogoUrl={effectiveLandingLogo}
             className="w-10 h-10 shrink-0 transition-transform duration-200 group-hover:scale-105"
           />
           <div className="flex flex-col">
@@ -511,6 +530,7 @@ export function UrutauLandingPage({
                 <SystemSlotImage
                   slot="topo_painel"
                   brandConfig={brandConfig}
+                  dynamicLogoUrl={effectiveLandingLogo}
                   className="w-full h-full"
                 />
               </div>
@@ -588,20 +608,18 @@ export function UrutauLandingPage({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
             <div className="lg:col-span-5 p-4 rounded-xl bg-[#041215] border border-white/10 flex flex-col justify-center gap-3.5">
               <div className="flex items-center gap-3.5">
-                {brandConfig.logoDataUrl ? (
-                  <div className="w-14 h-14 rounded-lg bg-[#081F22] border border-white/15 flex items-center justify-center shrink-0 p-1 overflow-hidden">
+                {effectiveLandingLogo ? (
+                  <div className="w-14 h-14 rounded-lg bg-gray-900 border border-slate-800 flex items-center justify-center shrink-0 p-1 overflow-hidden">
                     <img
-                      src={brandConfig.logoDataUrl}
+                      src={effectiveLandingLogo}
                       alt="Logo Empresa"
+                      referrerPolicy="no-referrer"
                       className="w-full h-full object-contain rounded"
                     />
                   </div>
                 ) : (
-                  <div className="w-14 h-14 flex items-center justify-center shrink-0">
-                    <UrutauEmblemSVG
-                      postura="sentinela"
-                      className="w-full h-full"
-                    />
+                  <div className="w-14 h-14 rounded-lg bg-gray-900 border border-slate-800 flex items-center justify-center shrink-0 text-slate-400 font-mono font-bold text-sm uppercase">
+                    {(brandConfig.companyName || companyName || 'U').trim().charAt(0).toUpperCase() || 'U'}
                   </div>
                 )}
 
@@ -1099,35 +1117,44 @@ export function UrutauLandingPage({
             </div>
 
             <div className="lg:col-span-5">
-              <div className="rounded-xl overflow-hidden border border-[#10B981]/40 bg-[#04120C] shadow-2xl">
-                <div className="grid grid-cols-3 divide-x divide-white/10 bg-[#04120C]">
-                  <div className="aspect-[3/4] overflow-hidden flex items-center justify-center bg-[#04120C]">
-                    <UrutauEmblemSVG
-                      postura="camuflagem"
-                      disableAutoBlink={true}
-                      size="100%"
-                      className="w-full h-full"
-                    />
-                  </div>
-                  <div className="aspect-[3/4] overflow-hidden flex items-center justify-center bg-[#04120C]">
-                    <UrutauEmblemSVG
-                      postura="sentinela"
-                      size="100%"
-                      className="w-full h-full"
-                    />
-                  </div>
-                  <div className="aspect-[3/4] overflow-hidden flex items-center justify-center bg-[#04120C]">
-                    <UrutauEmblemSVG
-                      postura="canto"
-                      size="100%"
-                      className="w-full h-full"
-                    />
+              <div className="rounded-xl overflow-hidden border border-slate-800 bg-gray-900 p-6 space-y-4 shadow-xl">
+                <div className="flex items-center gap-3">
+                  {effectiveLandingLogo ? (
+                    <div className="w-12 h-12 rounded-lg bg-black border border-slate-800 p-1.5 flex items-center justify-center shrink-0 overflow-hidden">
+                      <img
+                        src={effectiveLandingLogo}
+                        alt={brandConfig.companyName || companyName || 'Marca'}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                  ) : (
+                    <div className="w-12 h-12 rounded-lg bg-black border border-slate-800 flex items-center justify-center shrink-0 text-slate-300 font-mono font-bold text-base uppercase">
+                      {(brandConfig.companyName || companyName || 'U').trim().charAt(0).toUpperCase() || 'U'}
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-white truncate">
+                      {brandConfig.companyName || companyName || 'Urutau White-Label'}
+                    </div>
+                    <div className="text-xs text-slate-400">
+                      Identidade visual 100% dinâmica por empresa
+                    </div>
                   </div>
                 </div>
-                <div className="grid grid-cols-3 divide-x divide-white/10 bg-[#041518] py-2 px-2 text-center text-[11px] font-semibold text-slate-300">
-                  <span>1. Camuflagem</span>
-                  <span className="text-[#F5B041]">2. Sentinela</span>
-                  <span className="text-[#20E3B2]">3. Canto & Alerta</span>
+                <div className="grid grid-cols-1 gap-2.5 text-xs text-slate-300">
+                  <div className="p-3 rounded-lg bg-black/60 border border-slate-800">
+                    <span className="font-semibold text-white">1. Marca Própria (Tenant):</span>{' '}
+                    Logo e plano de fundo exclusivos da sua empresa servidos em baixa latência.
+                  </div>
+                  <div className="p-3 rounded-lg bg-black/60 border border-slate-800">
+                    <span className="font-semibold text-white">2. Padrão Global:</span>{' '}
+                    Fallback automático para a identidade configurada pelo Admin Master.
+                  </div>
+                  <div className="p-3 rounded-lg bg-black/60 border border-slate-800">
+                    <span className="font-semibold text-white">3. Interface Limpa:</span>{' '}
+                    Superfície neutra escura sem distorções ou imagens estáticas.
+                  </div>
                 </div>
               </div>
             </div>

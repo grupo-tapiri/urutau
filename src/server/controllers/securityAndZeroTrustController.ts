@@ -162,6 +162,7 @@ const ROOT_DIR = path.resolve(__dirname, '../../..');
 const PUBLIC_API_EXACT_PATHS = new Set<string>([
   '/api/health',
   '/api/lan/ping',
+  '/api/branding/effective',
   '/api/public/bootstrap-branding',
   '/api/public/empresa-portal',
   '/api/v31/auth/desbloquear',

@@ -133,6 +133,7 @@ import {
   buildFaultIsolatedErpData,
   resolveMotorNameForTab
 } from './motors';
+import { useDynamicBranding } from './shared/hooks/useDynamicBranding';
 
 function buildPublicBootstrapErpData(empresasPub: any[] = [], configsPub: any[] = []): ERPCompleteData {
   const safeEmpresas = Array.isArray(empresasPub) ? empresasPub : [];
@@ -790,6 +791,10 @@ export default function App() {
 
   const [brandShowcaseOpen, setBrandShowcaseOpen] = useState<boolean>(false);
   const [previewPostura, setPreviewPostura] = useState<UrutauPosturaState>('sentinela');
+
+  const dynamicBranding = useDynamicBranding({
+    companyId: Number(selectedEmpresaId || currentUser?.empresas_ids?.[0] || 0) || null
+  });
 
   const [accentHex, setAccentHex] = useState<string>('#10B981');
   const [brandConfig, setBrandConfig] = useState<BrandIdentityConfig>(() => {
@@ -3713,15 +3718,9 @@ export default function App() {
                 >
                   <div className="flex items-center justify-center gap-1.5">
                     <SystemSlotImage
-                      slot={
-                        ssePulseActive &&
-                        !brandConfig.logoDataUrl &&
-                        brandConfig.imagePlacements?.topo_painel !== 'logo_empresa' &&
-                        !String(brandConfig.imagePlacements?.topo_painel || '').startsWith('custom_')
-                          ? 'pulso_tempo_real'
-                          : 'topo_painel'
-                      }
+                      slot="topo_painel"
                       brandConfig={brandConfig}
+                      dynamicLogoUrl={dynamicBranding.logoUrl}
                       ssePulse={ssePulseActive}
                       className="w-10 h-8 shrink-0 transition-transform duration-200 group-hover:scale-105"
                     />
@@ -5015,6 +5014,7 @@ export default function App() {
                 <SystemSlotImage
                   slot="topo_painel"
                   brandConfig={brandConfig}
+                  dynamicLogoUrl={dynamicBranding.logoUrl}
                   ssePulse={ssePulseActive}
                   className="w-9 h-7 shrink-0"
                 />
@@ -6413,7 +6413,16 @@ export default function App() {
 
       {!isAuthenticatedAndUnlocked && !pendingApprovalUser && (!showLandingPage || isSessionLocked) && (
         <div
-          className="fixed inset-0 z-[110] bg-[#0B0E14] flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
+          className="fixed inset-0 z-[110] bg-black flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
+          style={
+            dynamicBranding.backgroundUrl
+              ? {
+                  backgroundImage: `linear-gradient(180deg, rgba(0, 0, 0, 0.8), rgba(17, 24, 39, 0.92)), url(${dynamicBranding.backgroundUrl})`,
+                  backgroundSize: 'cover',
+                  backgroundPosition: 'center'
+                }
+              : undefined
+          }
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -6453,36 +6462,29 @@ export default function App() {
                 const dominioExibido = isPortalPersonalizado
                   ? `${normalizarSlugEmpresa(portalEmpresaAtiva?.subdominio || loginBrand.companyName || 'empresa')}.nyctibi.us`
                   : 'nyctibi.us';
+                const effectiveLoginLogo =
+                  (isPortalPersonalizado ? loginBrand.logoDataUrl : '') ||
+                  dynamicBranding.logoUrl ||
+                  '';
 
                 return (
                   <div
-                    style={{
-                      borderBottomColor: `${corDestaqueLogin}33`,
-                      background: `linear-gradient(135deg, ${corDestaqueLogin}14 0%, rgba(9, 16, 20, 0.96) 65%)`
-                    }}
-                    className="p-4 sm:p-5 penumbra-sticky-bar flex flex-col gap-3"
+                    className="p-4 sm:p-5 bg-gray-900 border-b border-slate-800 flex flex-col gap-3"
                   >
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3.5 min-w-0">
-                        {isPortalPersonalizado && loginBrand.logoDataUrl ? (
-                          <div
-                            style={{ borderColor: `${corDestaqueLogin}55` }}
-                            className="w-14 h-12 sm:w-16 sm:h-14 rounded-xl bg-black/30 border flex items-center justify-center p-1.5 shrink-0 overflow-hidden"
-                          >
+                        {effectiveLoginLogo ? (
+                          <div className="w-14 h-12 sm:w-16 sm:h-14 rounded-xl bg-black border border-slate-800 flex items-center justify-center p-1.5 shrink-0 overflow-hidden">
                             <img
-                              src={loginBrand.logoDataUrl}
+                              src={effectiveLoginLogo}
                               alt={tituloLogin}
+                              referrerPolicy="no-referrer"
                               className="w-full h-full object-contain rounded-lg"
                             />
                           </div>
                         ) : (
-                          <div className="w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center shrink-0">
-                            <SystemSlotImage
-                              slot="tela_login"
-                              brandConfig={loginBrand}
-                              ssePulse={wppLoading || unlockLoading || recoveryLoading || cadLoading}
-                              className="w-14 h-14 sm:w-16 sm:h-16"
-                            />
+                          <div className="w-14 h-12 sm:w-16 sm:h-14 rounded-xl bg-black border border-slate-800 flex items-center justify-center shrink-0 text-slate-300 font-mono font-bold text-lg uppercase">
+                            {tituloLogin.trim().charAt(0).toUpperCase() || 'U'}
                           </div>
                         )}
                         <div className="min-w-0">

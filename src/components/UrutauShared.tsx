@@ -88,35 +88,26 @@ import {
   SystemSoundSourceId,
   TabId
 } from '../types/erp';
-import { URUTAU_OFFICIAL_FOUR_DATA_URLS } from '../assets/urutauOfficialFourSprites';
-import urutauEsguioSentinelaImg from '../assets/images/urutau_esguio_sentinela_1795245622262.jpg';
-import urutauEsguioOlhosFechadosImg from '../assets/images/urutau_esguio_olhos_fechados_1795245621313.jpg';
-import urutauEsguioBocaAbertaImg from '../assets/images/urutau_esguio_boca_aberta_1795245620891.jpg';
-import urutauEsguioCantoSuaveImg from '../assets/images/urutau_esguio_canto_suave_1795245621281.jpg';
-import urutauEsguioCantoIntensoImg from '../assets/images/urutau_esguio_canto_intenso_1795245622267.jpg';
-import urutauEsguioCamufladoImg from '../assets/images/urutau_esguio_camuflado_1795245622441.jpg';
-import urutauEsguioFaviconImg from '../assets/images/urutau_esguio_favicon_1795245622075.jpg';
+const urutauPadraoOlhosAbertosImg = '';
+const urutauOlhosFechadosImg = '';
+const urutauBocaAbertaImg = '';
+const urutauBocaAbertaCantoSuaveImg = '';
+const urutauBocaAbertaCantoImg = '';
+const urutauCamufladoImg = '';
+const urutauFaviconImg = '';
 
-const urutauPadraoOlhosAbertosImg = urutauEsguioSentinelaImg;
-const urutauOlhosFechadosImg = urutauEsguioOlhosFechadosImg;
-const urutauBocaAbertaImg = urutauEsguioBocaAbertaImg;
-const urutauBocaAbertaCantoSuaveImg = urutauEsguioCantoSuaveImg;
-const urutauBocaAbertaCantoImg = urutauEsguioCantoIntensoImg;
-const urutauCamufladoImg = urutauEsguioCamufladoImg;
-const urutauFaviconImg = urutauEsguioFaviconImg;
-
-const urutauCamuflagemMadeiraImg = urutauCamufladoImg;
-const urutauCamuflagemEsmeraldaImg = urutauCamufladoImg;
-const urutauSentinelaMadeiraImg = urutauPadraoOlhosAbertosImg;
-const urutauSentinelaEsmeraldaImg = urutauPadraoOlhosAbertosImg;
-const urutauCantoMadeiraImg = urutauBocaAbertaCantoImg;
-const urutauCantoEsmeraldaImg = urutauBocaAbertaCantoImg;
-const urutauVoandoMadeiraImg = urutauPadraoOlhosAbertosImg;
-const urutauVoandoEsmeraldaImg = urutauPadraoOlhosAbertosImg;
-const urutauAlertaMadeiraImg = urutauBocaAbertaImg;
-const urutauAlertaEsmeraldaImg = urutauBocaAbertaImg;
-const urutauRepousoMadeiraImg = urutauOlhosFechadosImg;
-const urutauRepousoEsmeraldaImg = urutauOlhosFechadosImg;
+const urutauCamuflagemMadeiraImg = '';
+const urutauCamuflagemEsmeraldaImg = '';
+const urutauSentinelaMadeiraImg = '';
+const urutauSentinelaEsmeraldaImg = '';
+const urutauCantoMadeiraImg = '';
+const urutauCantoEsmeraldaImg = '';
+const urutauVoandoMadeiraImg = '';
+const urutauVoandoEsmeraldaImg = '';
+const urutauAlertaMadeiraImg = '';
+const urutauAlertaEsmeraldaImg = '';
+const urutauRepousoMadeiraImg = '';
+const urutauRepousoEsmeraldaImg = '';
 
 export const ICONES_SVG = {
   urutauOrnamental: `<svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg">
@@ -685,16 +676,9 @@ function extractTransparentBirdFromJpg(src: string, basePose: string): Promise<s
         resolve(src);
       }
     };
-    let triedFallback = false;
     img.onerror = () => {
-      const fallbackDataUrl = URUTAU_OFFICIAL_FOUR_DATA_URLS[src];
-      if (!triedFallback && fallbackDataUrl && img.src !== fallbackDataUrl) {
-        triedFallback = true;
-        img.src = fallbackDataUrl;
-        return;
-      }
       transparentBirdPending.delete(cacheKey);
-      resolve(fallbackDataUrl || src);
+      resolve('');
     };
     img.src = src;
   });
@@ -1288,120 +1272,36 @@ export const UrutauEmblemSVG: React.FC<{
   ssePulse?: boolean;
   disableAutoBlink?: boolean;
 }> = ({
-  pose,
-  postura,
   size,
   className = 'w-8 h-8',
-  isBlinking = false,
-  ssePulse = false,
-  disableAutoBlink = false
+  spriteUrl
 }) => {
-  const { nightFactor } = useUrutauNightFactor();
-  const { isBlinkClosed } = useUrutauBusyBlink(ssePulse || isBlinking);
-  const isExplicitAlert =
-    postura === 'canto' ||
-    postura === 'canto_suave' ||
-    postura === 'canto_intenso' ||
-    postura === 'comunicacao' ||
-    String(postura || '').startsWith('canto') ||
-    String(postura || '').startsWith('comunicacao') ||
-    pose === 'singing';
-  const singingStage = useUrutauAlertSongStage(!disableAutoBlink && isExplicitAlert);
-
-  const resolvedKey: string = (() => {
-    if (isExplicitAlert) {
-      if (disableAutoBlink) {
-        return postura || 'canto_intenso';
-      }
-      return singingStage;
-    }
-    if (!disableAutoBlink && (isBlinking || pose === 'blinking' || isBlinkClosed)) {
-      return 'olhos_fechados';
-    }
-    if (postura === 'camuflagem' || pose === 'camouflage') return 'camuflagem';
-    if (postura === 'olhos_fechados') return 'olhos_fechados';
-    return 'sentinela';
-  })();
-
-  const pair = useTransparentCircadianPair(resolvedKey);
-  const pairMouthOpen = useTransparentCircadianPair('comunicacao');
-  const pairWaveSoft = useTransparentCircadianPair('canto_suave');
-  const pairWaveIntense = useTransparentCircadianPair('canto_intenso');
-
-  if (postura === 'favicon') {
-    return (
-      <div
-        style={size !== undefined ? { width: size, height: size } : undefined}
-        className={`relative inline-flex items-center justify-center select-none ${
-          size !== undefined ? '' : className
-        }`}
-      >
-        <img
-          src={urutauFaviconImg}
-          alt="Urutau Favicon"
-          referrerPolicy="no-referrer"
-          className="w-full h-full object-cover rounded-xl drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]"
-        />
-      </div>
-    );
-  }
-
-  const fallbackSvgDataUrl = `data:image/svg+xml;utf8,${encodeURIComponent(ICONES_SVG.urutauOrnamental)}`;
-
-  if (!disableAutoBlink && isExplicitAlert) {
-    return (
-      <div
-        style={size !== undefined ? { width: size, height: size } : undefined}
-        className={`relative inline-flex items-center justify-center select-none ${
-          size !== undefined ? '' : className
-        }`}
-      >
-        <img
-          src={pairMouthOpen.greenSrc}
-          alt="Urutau (comunicacao)"
-          referrerPolicy="no-referrer"
-          className={`w-full h-full object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.55)] transition-opacity duration-200 ease-in-out ${
-            singingStage === 'comunicacao' ? 'opacity-100' : 'opacity-0'
-          }`}
-        />
-        <img
-          src={pairWaveSoft.greenSrc}
-          alt="Urutau (canto suave)"
-          referrerPolicy="no-referrer"
-          className={`absolute inset-0 w-full h-full object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.55)] transition-opacity duration-200 ease-in-out ${
-            singingStage === 'canto_suave' ? 'opacity-100' : 'opacity-0'
-          }`}
-        />
-        <img
-          src={pairWaveIntense.greenSrc}
-          alt="Urutau (canto intenso)"
-          referrerPolicy="no-referrer"
-          className={`absolute inset-0 w-full h-full object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.55)] transition-opacity duration-200 ease-in-out ${
-            singingStage === 'canto_intenso' ? 'opacity-100' : 'opacity-0'
-          }`}
-        />
-      </div>
-    );
-  }
+  const cleanUrl = String(spriteUrl || '').trim();
+  const hasDynamicImage =
+    cleanUrl.startsWith('/uploads/') ||
+    cleanUrl.startsWith('http://') ||
+    cleanUrl.startsWith('https://') ||
+    cleanUrl.startsWith('data:image/');
 
   return (
     <div
       style={size !== undefined ? { width: size, height: size } : undefined}
-      className={`relative inline-flex items-center justify-center select-none ${
+      className={`relative inline-flex items-center justify-center select-none rounded-lg bg-gray-900/90 border border-slate-800 overflow-hidden ${
         size !== undefined ? '' : className
       }`}
     >
-      <img
-        src={pair.greenSrc}
-        alt={`Urutau (${resolvedKey})`}
-        referrerPolicy="no-referrer"
-        onError={(e) => {
-          if (e.currentTarget.src !== fallbackSvgDataUrl) {
-            e.currentTarget.src = fallbackSvgDataUrl;
-          }
-        }}
-        className="w-full h-full object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.55)] transition-opacity duration-150"
-      />
+      {hasDynamicImage ? (
+        <img
+          src={cleanUrl}
+          alt="Logo"
+          referrerPolicy="no-referrer"
+          className="w-full h-full object-contain p-0.5"
+        />
+      ) : (
+        <span className="font-mono font-bold text-[11px] tracking-wider text-slate-300 uppercase">
+          U
+        </span>
+      )}
     </div>
   );
 };
@@ -3776,10 +3676,7 @@ export function SystemSlotImage({
   slot,
   brandConfig,
   className = 'w-10 h-10',
-  ssePulse = false,
-  overrideSource,
-  perchId,
-  perchPriority = 10
+  dynamicLogoUrl
 }: {
   slot: SystemImageSlotId;
   brandConfig?: BrandIdentityConfig;
@@ -3789,170 +3686,35 @@ export function SystemSlotImage({
   flownAway?: boolean;
   perchId?: string;
   perchPriority?: number;
+  dynamicLogoUrl?: string;
 }) {
-  const { nightFactor } = useUrutauNightFactor();
-  const { isBlinkClosed } = useUrutauBusyBlink(ssePulse);
-  const slotMeta = SYSTEM_IMAGE_SLOTS_META.find((s) => s.id === slot);
-  const hasCompanyLogo = Boolean(brandConfig?.logoDataUrl);
   const slotCustom = brandConfig?.slotCustomizations?.[slot];
+  const resolvedUrl =
+    String(dynamicLogoUrl || '').trim() ||
+    (slotCustom?.choice === 'imagem_especifica' && slotCustom.customDataUrl
+      ? slotCustom.customDataUrl
+      : '') ||
+    (brandConfig?.logoDataUrl ? brandConfig.logoDataUrl : '');
 
-  if (slotCustom?.choice === 'imagem_especifica' && slotCustom.customDataUrl) {
+  if (resolvedUrl) {
     return (
-      <div className={`relative inline-flex items-center justify-center select-none ${className}`}>
+      <div className={`relative inline-flex items-center justify-center select-none overflow-hidden rounded-lg bg-transparent ${className}`}>
         <img
-          src={slotCustom.customDataUrl}
-          alt={slotCustom.customFileName || slot}
+          src={resolvedUrl}
+          alt={brandConfig?.companyName || 'Logo'}
           referrerPolicy="no-referrer"
           className="w-full h-full max-w-full max-h-full object-contain rounded"
-        />
-      </div>
-    );
-  }
-
-  if (slotCustom?.choice === 'logo_principal' && hasCompanyLogo && brandConfig?.logoDataUrl) {
-    return (
-      <div className={`relative inline-flex items-center justify-center select-none ${className}`}>
-        <img
-          src={brandConfig.logoDataUrl}
-          alt={brandConfig.companyName || 'Logo da Empresa'}
-          referrerPolicy="no-referrer"
-          className="w-full h-full max-w-full max-h-full object-contain rounded"
-        />
-      </div>
-    );
-  }
-
-  const placementForSlot: SystemImageSourceId =
-    overrideSource ||
-    brandConfig?.imagePlacements?.[slot] ||
-    (slot === 'topo_painel' && hasCompanyLogo && !slotCustom
-      ? 'logo_empresa'
-      : slotMeta?.defaultSource || 'sentinela');
-
-  if (!slotCustom && placementForSlot === 'logo_empresa' && hasCompanyLogo && brandConfig?.logoDataUrl) {
-    return (
-      <div className={`relative inline-flex items-center justify-center select-none ${className}`}>
-        <img
-          src={brandConfig.logoDataUrl}
-          alt={brandConfig.companyName || 'Logo da Empresa'}
-          referrerPolicy="no-referrer"
-          className="w-full h-full max-w-full max-h-full object-contain rounded"
-        />
-      </div>
-    );
-  }
-
-  const customItem = (brandConfig?.customGallery || []).find((img) => img.id === placementForSlot);
-  if (!slotCustom && customItem && customItem.dataUrl) {
-    return (
-      <div className={`relative inline-flex items-center justify-center select-none ${className}`}>
-        <img
-          src={customItem.dataUrl}
-          alt={customItem.nome}
-          referrerPolicy="no-referrer"
-          className="w-full h-full max-w-full max-h-full object-contain rounded"
-        />
-      </div>
-    );
-  }
-
-  const isAlertSlot =
-    slot === 'dialogos_seguranca' ||
-    overrideSource === 'comunicacao' ||
-    overrideSource === 'canto' ||
-    overrideSource === 'canto_suave' ||
-    overrideSource === 'canto_intenso';
-
-  const singingStage = useUrutauAlertSongStage(isAlertSlot);
-
-  const activePostura: UrutauPosturaState = (() => {
-    if (isAlertSlot) {
-      return singingStage;
-    }
-    if (overrideSource === 'camuflagem') {
-      return 'camuflagem';
-    }
-    if (isBlinkClosed) {
-      return 'olhos_fechados';
-    }
-    return 'sentinela';
-  })();
-
-  const pair = useTransparentCircadianPair(activePostura);
-  const pairMouthOpen = useTransparentCircadianPair('comunicacao');
-  const pairWaveSoft = useTransparentCircadianPair('canto_suave');
-  const pairWaveIntense = useTransparentCircadianPair('canto_intenso');
-
-  if (perchId) {
-    return (
-      <UrutauPerch
-        id={perchId}
-        pose={mapPosturaToPose(activePostura)}
-        priority={perchPriority}
-        size={slot === 'tela_login' ? 44 : 38}
-      />
-    );
-  }
-
-  if (slot === 'favicon_guia') {
-    return (
-      <div className={`relative inline-flex items-center justify-center select-none ${className}`}>
-        <img
-          src={urutauFaviconImg}
-          alt="Urutau Favicon"
-          referrerPolicy="no-referrer"
-          className="w-full h-full object-cover rounded-xl drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]"
-        />
-      </div>
-    );
-  }
-
-  const fallbackSvgDataUrl = `data:image/svg+xml;utf8,${encodeURIComponent(ICONES_SVG.urutauOrnamental)}`;
-
-  if (isAlertSlot) {
-    return (
-      <div className={`relative inline-flex items-center justify-center select-none ${className}`}>
-        <img
-          src={pairMouthOpen.greenSrc}
-          alt="Urutau (comunicacao)"
-          referrerPolicy="no-referrer"
-          className={`w-full h-full max-w-full max-h-full object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.55)] transition-opacity duration-200 ease-in-out ${
-            singingStage === 'comunicacao' ? 'opacity-100' : 'opacity-0'
-          }`}
-        />
-        <img
-          src={pairWaveSoft.greenSrc}
-          alt="Urutau (canto suave)"
-          referrerPolicy="no-referrer"
-          className={`absolute inset-0 w-full h-full max-w-full max-h-full object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.55)] transition-opacity duration-200 ease-in-out ${
-            singingStage === 'canto_suave' ? 'opacity-100' : 'opacity-0'
-          }`}
-        />
-        <img
-          src={pairWaveIntense.greenSrc}
-          alt="Urutau (canto intenso)"
-          referrerPolicy="no-referrer"
-          className={`absolute inset-0 w-full h-full max-w-full max-h-full object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.55)] transition-opacity duration-200 ease-in-out ${
-            singingStage === 'canto_intenso' ? 'opacity-100' : 'opacity-0'
-          }`}
         />
       </div>
     );
   }
 
   return (
-    <div className={`relative inline-flex items-center justify-center select-none ${className}`}>
-      <img
-        src={pair.greenSrc}
-        alt={`Urutau (${activePostura})`}
-        referrerPolicy="no-referrer"
-        onError={(e) => {
-          if (e.currentTarget.src !== fallbackSvgDataUrl) {
-            e.currentTarget.src = fallbackSvgDataUrl;
-          }
-        }}
-        className="w-full h-full max-w-full max-h-full object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.55)] transition-opacity duration-150"
-      />
+    <div
+      className={`relative inline-flex items-center justify-center select-none rounded-lg bg-gray-900 border border-slate-800 text-slate-300 font-mono font-bold text-xs uppercase ${className}`}
+      aria-label={brandConfig?.companyName || 'Urutau'}
+    >
+      {(brandConfig?.companyName || 'U').trim().charAt(0).toUpperCase() || 'U'}
     </div>
   );
 }

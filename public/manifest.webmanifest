@@ -16,48 +16,32 @@
   ],
   "icons": [
     {
-      "src": "/icons/icon-192x192.png",
-      "sizes": "192x192",
-      "type": "image/png",
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
       "purpose": "any"
-    },
-    {
-      "src": "/icons/icon-512x512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/icons/icon-512x512-maskable.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
     }
   ],
   "shortcuts": [
     {
       "name": "PDV & Comandas (Online/Wi-Fi)",
       "short_name": "PDV",
-      "url": "/?tab=pdv",
-      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192" }]
+      "url": "/?tab=pdv"
     },
     {
       "name": "Central WhatsApp IA",
       "short_name": "WhatsApp IA",
-      "url": "/?tab=whatsapp",
-      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192" }]
+      "url": "/?tab=whatsapp"
     },
     {
       "name": "Banco de Freelancers & Match",
       "short_name": "Freelancers",
-      "url": "/?tab=freelancers",
-      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192" }]
+      "url": "/?tab=freelancers"
     },
     {
       "name": "Controle de Caixa",
       "short_name": "Caixa",
-      "url": "/?tab=caixa",
-      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192" }]
+      "url": "/?tab=caixa"
     }
   ]
 }

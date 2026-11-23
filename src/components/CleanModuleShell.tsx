@@ -11,7 +11,7 @@ import {
   Search
 } from 'lucide-react';
 import { CustomTabOverride, DEFAULT_TAB_META, TabId } from '../types/erp';
-import { UrutauEmblemSVG } from './UrutauShared';
+import { useDynamicBranding } from '../shared/hooks/useDynamicBranding';
 
 function parseHexToRgbTuple(hex: string): { r: number; g: number; b: number } {
   const clean = String(hex || '#10B981').replace('#', '').trim();
@@ -934,18 +934,41 @@ export const HomeDashboardHub: React.FC<{
   const comprasTheme = getMenuColorTheme('compras', tabOverrides);
   const auditoriaTheme = getMenuColorTheme('auditoria', tabOverrides);
 
+  const dynamicBranding = useDynamicBranding({
+    companyId: Number(data?.empresaAtivaId || 0) || null
+  });
+
   return (
     <div className="space-y-5 w-full">
       <div data-clean-stage="0" className="space-y-5">
-        <div className="bg-[#12161F] border border-slate-800 rounded-xl">
+        <div
+          className="relative overflow-hidden bg-gray-900 border border-slate-800 rounded-xl"
+          style={
+            dynamicBranding.backgroundUrl
+              ? {
+                  backgroundImage: `linear-gradient(135deg, rgba(17, 24, 39, 0.88), rgba(0, 0, 0, 0.82)), url(${dynamicBranding.backgroundUrl})`,
+                  backgroundSize: 'cover',
+                  backgroundPosition: 'center'
+                }
+              : undefined
+          }
+        >
           <div className="p-4 sm:p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
             <div className="flex items-center gap-3.5 min-w-0">
-              <div className="shrink-0 hidden sm:flex flex-col items-center">
-                <UrutauEmblemSVG
-                  pose="sentinel"
-                  className="w-12 h-12"
-                />
-              </div>
+              {dynamicBranding.logoUrl ? (
+                <div className="shrink-0 hidden sm:flex items-center justify-center w-12 h-12 rounded-lg bg-black/40 border border-slate-800 p-1 overflow-hidden">
+                  <img
+                    src={dynamicBranding.logoUrl}
+                    alt={companyName || 'Logo'}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+              ) : (
+                <div className="shrink-0 hidden sm:flex items-center justify-center w-12 h-12 rounded-lg bg-black border border-slate-800 text-slate-300 font-mono font-bold text-sm uppercase">
+                  {(companyName || 'U').trim().charAt(0).toUpperCase() || 'U'}
+                </div>
+              )}
               <div className="space-y-1 min-w-0">
                 <div className="text-xs text-slate-400">
                   <span>Painel Central</span>

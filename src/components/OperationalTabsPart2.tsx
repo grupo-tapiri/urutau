@@ -44,6 +44,7 @@ import {
 } from 'lucide-react';
 import { CommonTabProps } from './OperationalTabsPart1';
 import { ZeroTrustGovernancePanel } from './ZeroTrustGovernancePanel';
+import { DynamicBrandingUploadPanel } from './DynamicBrandingUploadPanel';
 import {
   BrandIdentityConfig,
   CustomTabOverride,
@@ -6679,6 +6680,16 @@ export function ConfigTab({
       
       {secaoAtiva === 'marca' && (
         <div className="space-y-5">
+          <DynamicBrandingUploadPanel
+            mode="company"
+            companyId={Number(data?.empresaAtivaId || currentUser?.empresa_id || currentUser?.empresas_ids?.[0] || 1)}
+            companyName={
+              (data?.empresas || []).find(
+                (e: any) => Number(e.id) === Number(data?.empresaAtivaId || 1)
+              )?.nome || activeBrand.companyName
+            }
+          />
+
           {onChangeBackgroundBrightness && (
             <div className="bg-[#11151E] border border-slate-800/90 rounded-xl p-4 sm:p-5">
               <BackgroundBrightnessControlPanel

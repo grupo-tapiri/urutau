@@ -36,6 +36,7 @@ import {
 } from './src/server/services/accessApprovalService.ts';
 import { registerTenantBackupRoutes } from './src/server/services/tenantLogicalBackupService.ts';
 import { registerTenantExportRoutes } from './src/server/services/tenantExportService.ts';
+import { registerDynamicBrandingRoutes } from './src/server/services/dynamicBrandingService.ts';
 import { startPostgresBackupWorkerThread } from './src/server/services/postgresBackupScheduler.ts';
 import {
   handleDomainErrorResponse,
@@ -347,6 +348,14 @@ registerTenantExportRoutes({
   app,
   getStorageService: () => hybridStorageService,
   getLegacyDb: () => db,
+  registerAuditLog: registrarAuditLog
+});
+
+registerDynamicBrandingRoutes({
+  app,
+  getStorageService: () => hybridStorageService,
+  getLegacyDb: () => db,
+  saveLegacyDb: () => saveDbToDisk(),
   registerAuditLog: registrarAuditLog
 });
 
