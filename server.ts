@@ -13212,24 +13212,44 @@ async function startServer() {
       'postgres.ensureReady'
     );
     if (!pgReady) {
-      if (isProductionRuntime) {
+      if (isStagingEnvironment() && pgEngine.isReadOnlyPermissionError()) {
+        logBootWarn(
+          'database',
+          'Usuario PostgreSQL somente-leitura detectado em staging; pulando DDL de migrations.',
+          { details: { code: pgEngine.getLastErrorCode() || '42501' } }
+        );
+      } else if (isProductionRuntime) {
         throw new Error(
           pgEngine.getLastError() || 'Falha ao conectar ou aplicar migrations no PostgreSQL no boot.'
         );
+      } else {
+        logBootWarn(
+          'database',
+          'PostgreSQL indisponivel em desenvolvimento local; operando em modo fallback local.',
+          { details: { reason: pgEngine.getLastError() || 'connection_unavailable' } }
+        );
       }
-      logBootWarn(
-        'database',
-        'PostgreSQL indisponivel em desenvolvimento local; operando em modo fallback local.',
-        { details: { reason: pgEngine.getLastError() || 'connection_unavailable' } }
-      );
     }
   }
 
-  await withBootTimeout(
-    commerceRepository.syncCatalogAndStockFromMemoryDb(db),
-    dbBootTimeoutMs,
-    'syncCatalogAndStockFromMemoryDb'
-  );
+  try {
+    await withBootTimeout(
+      commerceRepository.syncCatalogAndStockFromMemoryDb(db),
+      dbBootTimeoutMs,
+      'syncCatalogAndStockFromMemoryDb'
+    );
+  } catch (syncErr: any) {
+    const pgCode = String(syncErr?.code || '');
+    if (isStagingEnvironment() && (pgCode === '42501' || pgCode === '25006')) {
+      logBootWarn(
+        'database',
+        'Sincronizacao inicial de catalogo ignorada em staging devido a usuario PostgreSQL somente-leitura.',
+        { details: { code: pgCode } }
+      );
+    } else {
+      throw syncErr;
+    }
+  }
   logBootInfo('database', 'Banco de dados e catalogo transacional inicializados com sucesso.');
 
   currentBootStage = 'http_listen';
