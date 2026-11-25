@@ -433,17 +433,16 @@ export const MODULE_CLEAN_GUIDES: Record<TabId, ModuleCleanGuide> = {
     ]
   },
   chat: {
-    title: 'WhatsApp e Atendimento',
-    subtitle: 'Web WhatsApp Comercial para clientes e Bot Interno exclusivo da equipe',
-    whatItDoes: 'Separa o atendimento comercial de clientes do Bot interno que conversa com a equipe.',
+    title: 'Atendimento e Mensagens Rápidas',
+    subtitle: 'Central de atendimento direto e respostas rápidas da equipe',
+    whatItDoes: 'Organiza conversas de atendimento e modelos de mensagens rápidas para a equipe.',
     steps: [
-      'Atenda clientes pelo navegador integrado na etapa "1. WhatsApp Comercial (Clientes)".',
-      'Configure o número de avisos e comandos da equipe na etapa "2. Bot Interno da Equipe".'
+      'Acompanhe e envie mensagens de atendimento pelo painel principal.',
+      'Cadastre e reutilize modelos de mensagens rápidas para agilizar o atendimento.'
     ],
-    mode: 'internal_buttons',
+    mode: 'dom_stages',
     subTabs: [
-      { id: 'stage_1', slug: 'whatsapp-comercial', label: '1. WhatsApp Comercial', shortDesc: 'QR Code e chat direto com clientes', internalButtonMatch: '1. Navegador Interno — Web WhatsApp Comercial' },
-      { id: 'stage_2', slug: 'bot-equipe', label: '2. Bot Interno da Equipe', shortDesc: 'Conexão e simulador exclusivo da equipe', internalButtonMatch: '2. Área de Conexão do Bot Interno' }
+      { id: 'stage_1', slug: 'conversas-ativas', label: '1. Atendimento Direto', shortDesc: 'Histórico e envio de mensagens' }
     ]
   },
   notificacoes: {
@@ -1354,7 +1353,7 @@ export const HomeDashboardHub: React.FC<{
               itens: [
                 { tab: 'pdv' as TabId, sub: 'mesas-comandas', titulo: 'PDV, Mesas e Comandas', desc: 'Pedidos no salão, balcão, delivery e impressão térmica' },
                 { tab: 'checklists' as TabId, sub: 'executar', titulo: 'Checklists de Rotina', desc: 'Conferência de abertura, limpeza e fechamento' },
-                { tab: 'chat' as TabId, sub: 'conversas-ativas', titulo: 'Chat WhatsApp & Bot IA', desc: 'Atendimento automático e conversas em tempo real' },
+                { tab: 'chat' as TabId, sub: 'conversas-ativas', titulo: 'Atendimento e Mensagens', desc: 'Mensagens rápidas e histórico de atendimento em tempo real' },
                 { tab: 'reservas' as TabId, sub: 'mapa-salao', titulo: 'Reservas e Mapa do Salão', desc: 'Ocupação ao vivo das mesas e agendamentos de clientes' }
               ]
             },

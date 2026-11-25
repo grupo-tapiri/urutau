@@ -111,7 +111,6 @@ import {
 import { CargosTab } from './components/CargosTab';
 import { EmpresasTab, FreelancersTab } from './components/MultiCompanyTabs';
 import { PwaInstallBanner } from './components/PwaInstallBanner';
-import { WhatsAppAiHub } from './components/WhatsAppAiHub';
 import { OfflineSyncCenter } from './components/OfflineSyncCenter';
 import { PdvHibridoTab } from './components/PdvHibridoTab';
 import { RequirePerimeter } from './components/RequirePerimeter';
@@ -4848,7 +4847,7 @@ export default function App() {
                 )}
                 {activeTab === 'reservas' && <ReservasTab {...commonProps} />}
                 {activeTab === 'portais' && <PortaisTab {...commonProps} />}
-                {activeTab === 'chat' && <WhatsAppAiHub {...commonProps} />}
+                {activeTab === 'chat' && <ChatAppsTab {...commonProps} />}
                 {activeTab === 'caixa' && <CaixaTab {...commonProps} />}
                 {activeTab === 'estoque' && <EstoqueTab {...commonProps} />}
                 {activeTab === 'compras' && <ComprasTab {...commonProps} />}

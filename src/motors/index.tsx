@@ -12,7 +12,6 @@ import { selectIsolatedReservasData } from './reservas';
 import { selectIsolatedCaixaData } from './caixa';
 import { selectIsolatedPdvData } from './pdv';
 import { selectIsolatedRhCargosData } from './rh-cargos';
-import { selectIsolatedWhatsAppIaData } from './whatsapp-ia';
 import { selectIsolatedGovernancaData } from './governanca';
 
 export {
@@ -25,7 +24,6 @@ export {
   selectIsolatedCaixaData,
   selectIsolatedPdvData,
   selectIsolatedRhCargosData,
-  selectIsolatedWhatsAppIaData,
   selectIsolatedGovernancaData
 };
 
@@ -144,9 +142,6 @@ export function resolveMotorNameForTab(tabId: string): UrutauMotorName {
     case 'unidades':
     case 'setores':
       return 'rh-cargos';
-    case 'chat':
-    case 'notificacoes':
-      return 'whatsapp-ia';
     default:
       return 'governanca';
   }
@@ -162,7 +157,6 @@ export function buildFaultIsolatedErpData(rawErpData: any, activeMotor?: UrutauM
       const caixa = selectIsolatedCaixaData(base);
       const pdv = selectIsolatedPdvData(base);
       const rh = selectIsolatedRhCargosData(base);
-      const wpp = selectIsolatedWhatsAppIaData(base);
       const gov = selectIsolatedGovernancaData(base);
 
       return {
@@ -187,10 +181,10 @@ export function buildFaultIsolatedErpData(rawErpData: any, activeMotor?: UrutauM
         pdvComandas: pdv.pdvComandas,
         pdvImpressoras: pdv.pdvImpressoras,
         pdvFilaImpressao: pdv.pdvFilaImpressao,
-        instanciasChat: wpp.instanciasChat,
-        mensagensChat: wpp.mensagensChat,
-        mensagensRapidas: wpp.mensagensRapidas,
-        notificacoes: wpp.notificacoes,
+        instanciasChat: Array.isArray(base.instanciasChat) ? base.instanciasChat : [],
+        mensagensChat: Array.isArray(base.mensagensChat) ? base.mensagensChat : [],
+        mensagensRapidas: Array.isArray(base.mensagensRapidas) ? base.mensagensRapidas : [],
+        notificacoes: Array.isArray(base.notificacoes) ? base.notificacoes : [],
         auditLogs: gov.auditLogs,
         backupsHorarios: gov.backupsHorarios,
         filaAprovacoes: gov.filaAprovacoes,

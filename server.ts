@@ -5,7 +5,6 @@ import fs from 'fs';
 import os from 'os';
 import net from 'net';
 import { fileURLToPath } from 'url';
-import { GeminiBotService } from './src/services/geminiBotService.ts';
 import { embeddedWhatsApp } from './src/services/embeddedWhatsAppService.ts';
 import {
   getPostgresEngine,
@@ -45,6 +44,16 @@ import {
   resolveEmpresaPerimeterConfig
 } from './src/server/controllers/securityAndZeroTrustController.ts';
 import { registerAllIsolatedMotors } from './src/server/motors/index.ts';
+import {
+  BootStage,
+  logBootError,
+  logBootInfo,
+  logBootWarn
+} from './server/infra/bootLogger.ts';
+import { validatePort, validateRequiredEnv } from './server/infra/envValidator.ts';
+import { initializeBaseStorageDirectories } from './server/infra/storagePathResolver.ts';
+import { createHealthRouter, setSubsystemHealth } from './server/infra/healthMonitor.ts';
+import { launchBackupWorkerSafely } from './server/infra/backupWorkerSupervisor.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -312,6 +321,25 @@ export let webhookAndHardLimitService = new WebhookAndHardLimitService(
   WEBHOOK_HMAC_SECRET
 );
 export let hybridStorageService = new HybridStorageService(getPostgresEngine());
+
+async function checkHealthDatabaseConnection(): Promise<boolean> {
+  const pgEngine = getPostgresEngine();
+  const isProductionRuntime = process.env.NODE_ENV === 'production';
+  if (pgEngine.isConfigured()) {
+    try {
+      await pgEngine.query('SELECT 1');
+      return true;
+    } catch {
+      return !isProductionRuntime && Boolean(db);
+    }
+  }
+  if (isProductionRuntime) {
+    return false;
+  }
+  return Boolean(db);
+}
+
+app.use(createHealthRouter(checkHealthDatabaseConnection, 3000));
 
 registerZeroTrustMiddlewareAndRoutes({
   app,
@@ -749,7 +777,6 @@ export interface TokenWppRecord {
 const tokensWppStore = new Map<string, TokenWppRecord>();
 
 let db: DatabaseSchema;
-let geminiBot: GeminiBotService;
 
 function getTodayISO(): string {
   return new Date().toISOString().split('T')[0];
@@ -8197,97 +8224,32 @@ const processarMensagemWebhookWAHA = async (req: Request, res: Response) => {
       horario: horarioStr
     });
 
-    const resultadoIA = await geminiBot.processarMensagem({
-      remetenteTelefone: cleanTel,
-      nomeContato,
-      textoMensagem: textoMensagem || undefined,
-      empresaId,
-      usuarioIdExplicito: sessaoInterna?.uid || (payload.usuario_id ? Number(payload.usuario_id) : undefined)
-    });
-
-    const agoraResp = new Date();
-    const horarioResp = `${String(agoraResp.getHours()).padStart(2, '0')}:${String(agoraResp.getMinutes()).padStart(2, '0')}`;
-    const idResp = nextId(db.mensagens_chat);
-
-    db.mensagens_chat.push({
-      id: idResp,
-      instancia_id: 1,
-      remetente: 'Urutau IA',
-      contato: cleanTel,
-      direcao: 'enviada',
-      texto: resultadoIA.resposta,
-      horario: horarioResp
-    });
-
     saveDbToDisk();
 
     sseBroker.emit('chat.nova_mensagem', {
-      id: idResp,
-      remetente: 'Urutau IA',
+      remetente: nomeContato,
       contato: cleanTel,
-      texto: resultadoIA.resposta,
-      toolCalls: resultadoIA.toolCallsExecutadas,
-      colaboradorIdentificado: resultadoIA.colaboradorIdentificado,
-      horario: horarioResp
+      direcao: 'recebida',
+      texto: textoMensagem,
+      horario: horarioStr
     });
 
     res.json({
       ok: true,
       remetente: cleanTel,
-      resposta: resultadoIA.resposta,
-      toolCallsExecutadas: resultadoIA.toolCallsExecutadas || [],
-      colaboradorIdentificado: resultadoIA.colaboradorIdentificado
+      recebida: true
     });
   } catch (err: any) {
     if (err instanceof HardLimitExceededError) {
       return handleDomainErrorResponse(err, res);
     }
     console.error('[WAHA Webhook] Erro ao processar:', err);
-    res.status(500).json({ erro: err?.message || 'Erro interno no processamento do agente WhatsApp.' });
+    res.status(500).json({ erro: err?.message || 'Erro interno no processamento do webhook WhatsApp.' });
   }
 };
 
 app.post('/api/waha/webhook', processarMensagemWebhookWAHA);
 app.post('/api/v50/waha/webhook', processarMensagemWebhookWAHA);
-app.post('/api/v50/chat/ia-interagir', processarMensagemWebhookWAHA);
-
-app.get('/api/v50/chat/ia-status', (_req: Request, res: Response) => {
-  res.json({
-    ok: true,
-    modelo: 'gemini-4-hydrogen',
-    gemini_ativo: Boolean(process.env.GEMINI_API_KEY),
-    modos_suportados: ['texto', 'function_calling', 'confirmacao_2_etapas', 'alertas_proativos', 'filtro_estrito_cargo'],
-    ferramentas_disponiveis: [
-      'consultar_escalas_do_dia',
-      'lancar_movimento_escala',
-      'solicitar_troca_turno',
-      'consultar_estoque_critico',
-      'consultar_saldo_item_estoque',
-      'dar_baixa_estoque',
-      'atualizar_saldo_estoque',
-      'solicitar_compra_insumo',
-      'solicitar_recebimento_mercadoria',
-      'solicitar_lancamento_caixa',
-      'consultar_resumo_financeiro_caixa',
-      'consultar_rateio_dia',
-      'solicitar_fechamento_rateio',
-      'consultar_reservas_do_dia',
-      'criar_reserva_salao',
-      'atualizar_status_reserva',
-      'consultar_agenda_operacional',
-      'criar_compromisso_agenda',
-      'consultar_status_checklists',
-      'concluir_checklist_setor',
-      'criar_item_checklist',
-      'solicitar_adiantamento_vale',
-      'consultar_prontuario_rh',
-      'consultar_cmv_produto',
-      'buscar_freelancers_match',
-      'solicitar_contratacao_freelancer',
-      'registrar_ocorrencia_turno'
-    ]
-  });
-});
 
 app.get('/api/public/empresa-portal', (req: Request, res: Response) => {
   try {
@@ -10055,10 +10017,6 @@ const handleRestaurarArquivado = async (req: Request, res: Response) => {
 app.post('/api/erp/restaurar-arquivado', handleRestaurarArquivado);
 app.post('/api/cadastros/restaurar', handleRestaurarArquivado);
 
-app.get('/api/health', (_req: Request, res: Response) => {
-  res.json({ status: 'ok', sistema: 'Urutau', ambiente: AMBIENTE });
-});
-
 app.get('/api/erp/download-backup-dados', (_req: Request, res: Response) => {
   try {
     saveDbToDisk();
@@ -10331,7 +10289,6 @@ function buildCleanVpsFullCodePayload() {
     { relPath: 'src/server/services/postgresBackupScheduler.ts', category: 'backend', label: 'src/server/services/postgresBackupScheduler.ts' },
     { relPath: 'src/server/workers/postgresBackupWorker.ts', category: 'backend', label: 'src/server/workers/postgresBackupWorker.ts' },
     { relPath: 'src/server/controllers/securityAndZeroTrustController.ts', category: 'backend', label: 'src/server/controllers/securityAndZeroTrustController.ts' },
-    { relPath: 'src/services/geminiBotService.ts', category: 'backend', label: 'src/services/geminiBotService.ts' },
     { relPath: 'src/services/embeddedWhatsAppService.ts', category: 'backend', label: 'src/services/embeddedWhatsAppService.ts' },
     { relPath: 'src/types/erp.ts', category: 'frontend', label: 'src/types/erp.ts' },
     { relPath: 'src/services/offlineSyncEngine.ts', category: 'frontend', label: 'src/services/offlineSyncEngine.ts' },
@@ -10350,7 +10307,6 @@ function buildCleanVpsFullCodePayload() {
     { relPath: 'src/components/UrutauLocationGoogleMap.tsx', category: 'frontend', label: 'src/components/UrutauLocationGoogleMap.tsx' },
     { relPath: 'src/components/UrutauTableFloorPlan.tsx', category: 'frontend', label: 'src/components/UrutauTableFloorPlan.tsx' },
     { relPath: 'src/components/UrutauWindowsExplorerModal.tsx', category: 'frontend', label: 'src/components/UrutauWindowsExplorerModal.tsx' },
-    { relPath: 'src/components/WhatsAppAiHub.tsx', category: 'frontend', label: 'src/components/WhatsAppAiHub.tsx' },
     { relPath: 'src/components/ZeroTrustGovernancePanel.tsx', category: 'frontend', label: 'src/components/ZeroTrustGovernancePanel.tsx' },
     { relPath: 'src/components/OfflineSyncCenter.tsx', category: 'frontend', label: 'src/components/OfflineSyncCenter.tsx' },
     { relPath: 'src/components/PwaInstallBanner.tsx', category: 'frontend', label: 'src/components/PwaInstallBanner.tsx' },
@@ -13173,14 +13129,6 @@ export async function initServerForTests(customDatabaseUrl?: string) {
   hybridStorageService = new HybridStorageService(freshEngine);
   await initDatabase();
   await commerceRepository.syncCatalogAndStockFromMemoryDb(db);
-  geminiBot = new GeminiBotService({
-    db,
-    executarComOutbox,
-    registrarAuditLog,
-    nextId,
-    saveDbToDisk,
-    sseBroker
-  });
   return {
     app,
     db,
@@ -13191,23 +13139,100 @@ export async function initServerForTests(customDatabaseUrl?: string) {
   };
 }
 
-async function startServer() {
-  await initDatabase();
-  try {
-    await commerceRepository.syncCatalogAndStockFromMemoryDb(db);
-  } catch (pgSyncErr: any) {
-    console.warn('[PostgreSQL Sync] Aviso durante sincronizacao inicial:', pgSyncErr?.message);
-  }
-  startPostgresBackupWorkerThread();
+let currentBootStage: BootStage = 'env_validation';
 
-  geminiBot = new GeminiBotService({
-    db,
-    executarComOutbox,
-    registrarAuditLog,
-    nextId,
-    saveDbToDisk,
-    sseBroker
-  });
+async function withBootTimeout<T>(
+  work: Promise<T>,
+  timeoutMs: number,
+  operationLabel: string
+): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race<T>([
+      work,
+      new Promise<T>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(`Timeout (${timeoutMs}ms) excedido na etapa ${operationLabel}.`));
+        }, timeoutMs);
+        timer.unref?.();
+      })
+    ]);
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+async function startServer() {
+  currentBootStage = 'env_validation';
+  const isProductionRuntime = process.env.NODE_ENV === 'production';
+  const rawDatabaseUrl = String(process.env.DATABASE_URL ?? '').trim();
+  const strictPostgresRequired =
+    isProductionRuntime ||
+    isStagingEnvironment() ||
+    String(process.env.APP_ENV || '').trim().toLowerCase() === 'production' ||
+    rawDatabaseUrl.length > 0;
+
+  let resolvedPort = PORT;
+  if (strictPostgresRequired) {
+    const validatedEnv = validateRequiredEnv(process.env);
+    resolvedPort = validatedEnv.port;
+    logBootInfo('env_validation', 'Variaveis de ambiente obrigatorias validadas com sucesso.', {
+      details: { port: resolvedPort }
+    });
+  } else {
+    resolvedPort = validatePort(process.env.PORT);
+    logBootWarn(
+      'env_validation',
+      'DATABASE_URL ausente em desenvolvimento local; executando sem pool PostgreSQL externo.',
+      { details: { port: resolvedPort } }
+    );
+  }
+
+  currentBootStage = 'storage_init';
+  const storageResult = await initializeBaseStorageDirectories();
+  setSubsystemHealth(
+    'storage',
+    storageResult.status,
+    storageResult.failedDirs.length > 0
+      ? storageResult.failedDirs.map((item) => item.code).join(',')
+      : undefined
+  );
+
+  currentBootStage = 'database';
+  const dbBootTimeoutMs = Math.max(3000, Number(process.env.DB_BOOT_TIMEOUT_MS || 15000));
+  await withBootTimeout(initDatabase(), dbBootTimeoutMs, 'initDatabase');
+
+  const pgEngine = getPostgresEngine();
+  if (pgEngine.isConfigured()) {
+    const pgReady = await withBootTimeout(
+      pgEngine.ensureReady(),
+      dbBootTimeoutMs,
+      'postgres.ensureReady'
+    );
+    if (!pgReady) {
+      if (isProductionRuntime) {
+        throw new Error(
+          pgEngine.getLastError() || 'Falha ao conectar ou aplicar migrations no PostgreSQL no boot.'
+        );
+      }
+      logBootWarn(
+        'database',
+        'PostgreSQL indisponivel em desenvolvimento local; operando em modo fallback local.',
+        { details: { reason: pgEngine.getLastError() || 'connection_unavailable' } }
+      );
+    }
+  }
+
+  await withBootTimeout(
+    commerceRepository.syncCatalogAndStockFromMemoryDb(db),
+    dbBootTimeoutMs,
+    'syncCatalogAndStockFromMemoryDb'
+  );
+  logBootInfo('database', 'Banco de dados e catalogo transacional inicializados com sucesso.');
+
+  currentBootStage = 'http_listen';
 
   embeddedWhatsApp.setStatusChangeCallback((state) => {
     sseBroker.emit('whatsapp.status_atualizado', state);
@@ -13253,47 +13278,11 @@ async function startServer() {
       texto: textoMensagem,
       horario
     });
-
-    try {
-      await webhookAndHardLimitService.enforceAiConsumptionHardLimit(1);
-    } catch {
-      return;
-    }
-
-    const resultadoIA = await geminiBot.processarMensagem({
-      remetenteTelefone: cleanTel,
-      nomeContato,
-      textoMensagem
-    });
-
-    if (resultadoIA?.resposta) {
-      const horaResp = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-      db.mensagens_chat.push({
-        id: nextId(db.mensagens_chat),
-        instancia_id: 1,
-        remetente: 'Urutau IA',
-        contato: cleanTel,
-        direcao: 'enviada',
-        texto: resultadoIA.resposta,
-        horario: horaResp
-      });
-      saveDbToDisk();
-
-      sseBroker.emit('chat.nova_mensagem', {
-        id: nextId(db.mensagens_chat),
-        remetente: 'Urutau IA',
-        contato: cleanTel,
-        direcao: 'enviada',
-        texto: resultadoIA.resposta,
-        horario: horaResp
-      });
-      return resultadoIA.resposta;
-    }
   });
 
   const monitorTimer = setInterval(() => {
     try {
-      if (!db || !geminiBot) return;
+      if (!db) return;
       const agora = new Date();
       const horaStr = `${String(agora.getHours()).padStart(2, '0')}:${String(agora.getMinutes()).padStart(2, '0')}`;
 
@@ -13386,13 +13375,61 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Urutau ERP (${AMBIENTE}) ativo na porta ${PORT} — PostgreSQL Pool, Backup Horário Drive, Storage Híbrido Multi-Tenant e Zero-Trust.`);
+  const httpServer = app.listen(resolvedPort, '0.0.0.0', () => {
+    logBootInfo('http_listen', 'Urutau ERP ativo e escutando requisicoes HTTP.', {
+      details: { port: resolvedPort, ambiente: AMBIENTE }
+    });
+
+    currentBootStage = 'backup_worker';
+    void launchBackupWorkerSafely(() => startPostgresBackupWorkerThread());
   });
+
+  httpServer.on('error', (listenErr: Error) => {
+    logBootError('http_listen', 'Falha ao iniciar listener HTTP na porta configurada.', {
+      error: listenErr,
+      port: resolvedPort
+    });
+    process.exit(1);
+  });
+
+  let shuttingDown = false;
+  const handleGracefulShutdown = (signal: NodeJS.Signals) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    currentBootStage = 'shutdown';
+    logBootInfo('shutdown', 'Sinal de encerramento recebido; iniciando shutdown gracioso.', {
+      details: { signal }
+    });
+
+    const forceExitTimer = setTimeout(() => {
+      logBootError('shutdown', 'Timeout no shutdown gracioso; encerrando processo com erro.');
+      process.exit(1);
+    }, 10000);
+    forceExitTimer.unref?.();
+
+    httpServer.close(async () => {
+      try {
+        await getPostgresEngine().close();
+        logBootInfo('shutdown', 'Servidor HTTP e pool PostgreSQL encerrados com sucesso.');
+        clearTimeout(forceExitTimer);
+        process.exit(0);
+      } catch (closeErr) {
+        logBootError('shutdown', 'Erro ao encerrar pool PostgreSQL durante shutdown.', {
+          error: closeErr
+        });
+        clearTimeout(forceExitTimer);
+        process.exit(1);
+      }
+    });
+  };
+
+  process.once('SIGTERM', () => handleGracefulShutdown('SIGTERM'));
+  process.once('SIGINT', () => handleGracefulShutdown('SIGINT'));
 }
 
 if (process.env.NODE_ENV !== 'test') {
   startServer().catch((err) => {
-    console.error('Erro crítico ao inicializar Urutau ERP:', err);
+    logBootError(currentBootStage, 'Falha crítica ao inicializar Urutau ERP', { error: err });
+    process.exit(1);
   });
 }

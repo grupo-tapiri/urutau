@@ -12,7 +12,6 @@ import { createReservasMotorRouter } from './reservas/index.ts';
 import { createCaixaMotorRouter } from './caixa/index.ts';
 import { createPdvMotorRouter } from './pdv/index.ts';
 import { createRhCargosMotorRouter } from './rh-cargos/index.ts';
-import { createWhatsAppIaMotorRouter } from './whatsapp-ia/index.ts';
 import { createGovernancaMotorRouter } from './governanca/index.ts';
 
 export interface UrutauMotorHostBridge {
@@ -32,7 +31,6 @@ export function registerAllIsolatedMotors(app: Express, bridge: UrutauMotorHostB
   app.use('/api/motors/caixa', createCaixaMotorRouter(provider));
   app.use('/api/motors/pdv', createPdvMotorRouter(provider));
   app.use('/api/motors/rh-cargos', createRhCargosMotorRouter(provider));
-  app.use('/api/motors/whatsapp-ia', createWhatsAppIaMotorRouter(provider));
   app.use('/api/motors/governanca', createGovernancaMotorRouter(provider));
 
   app.get('/api/motors/health', (_req: Request, res: Response) => {
