@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { validateRequiredEnv } from '../server/infra/envValidator.ts';
+import { resolveListenPort, validateRequiredEnv } from '../server/infra/envValidator.ts';
 
 describe('envValidator (Fail-Fast)', () => {
   it('valida DATABASE_URL e PORT corretamente com default 3000', () => {
@@ -15,6 +15,18 @@ describe('envValidator (Fail-Fast)', () => {
       PORT: '8080'
     });
     assert.equal(customPort.port, 8080);
+  });
+
+  it('prioriza --port na linha de comando e DEFAULT_APP_PORT quando PORT coincide com NGINX_PORT', () => {
+    assert.equal(
+      resolveListenPort({ PORT: '8080', NGINX_PORT: '8080', DEFAULT_APP_PORT: '3000' }, []),
+      3000
+    );
+    assert.equal(
+      resolveListenPort({ PORT: '8080' }, ['--port', '3000', '--host', '0.0.0.0']),
+      3000
+    );
+    assert.equal(resolveListenPort({ PORT: '8080' }, ['--port=4000']), 4000);
   });
 
   it('falha explicitamente quando DATABASE_URL esta ausente ou vazia', () => {

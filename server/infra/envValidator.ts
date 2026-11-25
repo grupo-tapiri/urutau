@@ -21,7 +21,42 @@ export function validatePort(rawPort: string | undefined): number {
   return parsed;
 }
 
-export function validateRequiredEnv(env: NodeJS.ProcessEnv = process.env): ValidatedEnv {
+function extractCliPort(argv: readonly string[]): string | undefined {
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    if ((token === '--port' || token === '-p') && i + 1 < argv.length) {
+      return argv[i + 1];
+    }
+    if (token.startsWith('--port=')) {
+      return token.slice('--port='.length);
+    }
+  }
+  return undefined;
+}
+
+export function resolveListenPort(
+  env: NodeJS.ProcessEnv = process.env,
+  argv: readonly string[] = []
+): number {
+  const cliPort = extractCliPort(argv);
+  if (cliPort !== undefined && cliPort.trim().length > 0) {
+    return validatePort(cliPort);
+  }
+
+  const rawPort = String(env.PORT ?? '').trim();
+  const nginxPort = String(env.NGINX_PORT ?? '').trim();
+  const defaultAppPort = String(env.DEFAULT_APP_PORT ?? '').trim();
+  if (rawPort && nginxPort && rawPort === nginxPort && defaultAppPort) {
+    return validatePort(defaultAppPort);
+  }
+
+  return validatePort(env.PORT);
+}
+
+export function validateRequiredEnv(
+  env: NodeJS.ProcessEnv = process.env,
+  argv: readonly string[] = []
+): ValidatedEnv {
   const rawDbUrl = String(env.DATABASE_URL ?? '').trim();
   if (!rawDbUrl) {
     throw new Error('Variavel de ambiente obrigatoria DATABASE_URL ausente ou vazia.');
@@ -46,7 +81,7 @@ export function validateRequiredEnv(env: NodeJS.ProcessEnv = process.env): Valid
     throw new Error('Variavel de ambiente DATABASE_URL invalida: hostname ausente.');
   }
 
-  const port = validatePort(env.PORT);
+  const port = resolveListenPort(env, argv);
 
   return {
     port,

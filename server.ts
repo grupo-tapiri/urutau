@@ -50,7 +50,7 @@ import {
   logBootInfo,
   logBootWarn
 } from './server/infra/bootLogger.ts';
-import { validatePort, validateRequiredEnv } from './server/infra/envValidator.ts';
+import { resolveListenPort, validateRequiredEnv } from './server/infra/envValidator.ts';
 import { initializeBaseStorageDirectories } from './server/infra/storagePathResolver.ts';
 import { createHealthRouter, setSubsystemHealth } from './server/infra/healthMonitor.ts';
 import { launchBackupWorkerSafely } from './server/infra/backupWorkerSupervisor.ts';
@@ -89,7 +89,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 });
 
 const AMBIENTE = process.env.NODE_ENV || 'prod';
-const PORT = Number(process.env.PORT || 3000);
+const PORT = resolveListenPort(process.env, process.argv.slice(2));
 const INSTANCE_KEYS_PATH =
   process.env.NODE_ENV === 'test'
     ? path.join(os.tmpdir(), `.urutau_test_keys_${process.pid}.json`)
@@ -13176,13 +13176,13 @@ async function startServer() {
 
   let resolvedPort = PORT;
   if (strictPostgresRequired) {
-    const validatedEnv = validateRequiredEnv(process.env);
+    const validatedEnv = validateRequiredEnv(process.env, process.argv.slice(2));
     resolvedPort = validatedEnv.port;
     logBootInfo('env_validation', 'Variaveis de ambiente obrigatorias validadas com sucesso.', {
       details: { port: resolvedPort }
     });
   } else {
-    resolvedPort = validatePort(process.env.PORT);
+    resolvedPort = resolveListenPort(process.env, process.argv.slice(2));
     logBootWarn(
       'env_validation',
       'DATABASE_URL ausente em desenvolvimento local; executando sem pool PostgreSQL externo.',
