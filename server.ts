@@ -5,7 +5,6 @@ import fs from 'fs';
 import os from 'os';
 import net from 'net';
 import { fileURLToPath } from 'url';
-import { GeminiBotService } from './src/services/geminiBotService.ts';
 import { embeddedWhatsApp } from './src/services/embeddedWhatsAppService.ts';
 import {
   getPostgresEngine,
@@ -19,11 +18,7 @@ import {
   reaisToCentavos,
   ZeroTrustCommerceService
 } from './src/server/services/zeroTrustCommerceService.ts';
-import {
-  HardLimitExceededError,
-  verifyWebhookSignatureConstantTime,
-  WebhookAndHardLimitService
-} from './src/server/services/webhookAndHardLimitService.ts';
+import { WebhookAndHardLimitService } from './src/server/services/webhookAndHardLimitService.ts';
 import {
   HybridStorageService,
   registerHybridStorageRoutes
@@ -45,6 +40,16 @@ import {
   resolveEmpresaPerimeterConfig
 } from './src/server/controllers/securityAndZeroTrustController.ts';
 import { registerAllIsolatedMotors } from './src/server/motors/index.ts';
+import {
+  BootStage,
+  logBootError,
+  logBootInfo,
+  logBootWarn
+} from './server/infra/bootLogger.ts';
+import { resolveListenPort, validateRequiredEnv } from './server/infra/envValidator.ts';
+import { initializeBaseStorageDirectories } from './server/infra/storagePathResolver.ts';
+import { createHealthRouter, setSubsystemHealth } from './server/infra/healthMonitor.ts';
+import { launchBackupWorkerSafely } from './server/infra/backupWorkerSupervisor.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -80,7 +85,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 });
 
 const AMBIENTE = process.env.NODE_ENV || 'prod';
-const PORT = Number(process.env.PORT || 3000);
+const PORT = resolveListenPort(process.env, process.argv.slice(2));
 const INSTANCE_KEYS_PATH =
   process.env.NODE_ENV === 'test'
     ? path.join(os.tmpdir(), `.urutau_test_keys_${process.pid}.json`)
@@ -312,6 +317,25 @@ export let webhookAndHardLimitService = new WebhookAndHardLimitService(
   WEBHOOK_HMAC_SECRET
 );
 export let hybridStorageService = new HybridStorageService(getPostgresEngine());
+
+async function checkHealthDatabaseConnection(): Promise<boolean> {
+  const pgEngine = getPostgresEngine();
+  const isProductionRuntime = process.env.NODE_ENV === 'production';
+  if (pgEngine.isConfigured()) {
+    try {
+      await pgEngine.query('SELECT 1');
+      return true;
+    } catch {
+      return !isProductionRuntime && Boolean(db);
+    }
+  }
+  if (isProductionRuntime) {
+    return false;
+  }
+  return Boolean(db);
+}
+
+app.use(createHealthRouter(checkHealthDatabaseConnection, 3000));
 
 registerZeroTrustMiddlewareAndRoutes({
   app,
@@ -749,7 +773,6 @@ export interface TokenWppRecord {
 const tokensWppStore = new Map<string, TokenWppRecord>();
 
 let db: DatabaseSchema;
-let geminiBot: GeminiBotService;
 
 function getTodayISO(): string {
   return new Date().toISOString().split('T')[0];
@@ -3472,105 +3495,6 @@ async function enviarMensagemWAHA(
   }
 }
 
-app.get('/api/v50/waha/status', async (_req: Request, res: Response) => {
-  const config = getWahaConfig();
-  if (!config.baseUrl) {
-    return res.json({
-      ok: true,
-      configurado: false,
-      baseUrl: '',
-      mensagem: 'WAHA não configurado.'
-    });
-  }
-  if (!isSafeWebhookOrGatewayUrl(config.baseUrl, true)) {
-    return res.json({
-      ok: false,
-      configurado: true,
-      baseUrl: config.baseUrl,
-      erro: 'Endereço WAHA bloqueado pela política anti-SSRF.'
-    });
-  }
-
-  try {
-    const headers: Record<string, string> = {};
-    if (config.apiKey) headers['X-Api-Key'] = config.apiKey;
-
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 6000);
-    const resp = await fetch(`${config.baseUrl}/api/sessions`, { headers, signal: controller.signal });
-    clearTimeout(timeout);
-
-    if (!resp.ok) {
-      return res.json({
-        ok: false,
-        configurado: true,
-        baseUrl: config.baseUrl,
-        erro: `Servidor WAHA retornou status ${resp.status}`
-      });
-    }
-
-    const sessions = (await resp.json().catch(() => [])) as any[];
-    return res.json({
-      ok: true,
-      configurado: true,
-      baseUrl: config.baseUrl,
-      sessoes: sessions
-    });
-  } catch (e: any) {
-    return res.json({
-      ok: false,
-      configurado: true,
-      baseUrl: config.baseUrl,
-      erro: e?.message || 'Erro ao conectar ao servidor WAHA'
-    });
-  }
-});
-
-app.post('/api/v50/waha/config', async (req: Request, res: Response) => {
-  try {
-    const { baseUrl, apiKey, defaultSession } = req.body || {};
-    const cleanBaseUrl = String(baseUrl || '').trim();
-    if (cleanBaseUrl && !isSafeWebhookOrGatewayUrl(cleanBaseUrl, true)) {
-      return res.status(400).json({
-        ok: false,
-        erro: 'URL inválida ou bloqueada pela política de segurança anti-SSRF.'
-      });
-    }
-    const valorJson = {
-      baseUrl: cleanBaseUrl,
-      apiKey: String(apiKey || '').trim(),
-      defaultSession: String(defaultSession || 'default').trim()
-    };
-
-    await executarComOutbox(
-      () => {
-        const idx = db.erp_configs.findIndex((c) => c.chave === 'waha_config');
-        const item = { chave: 'waha_config', valor_json: valorJson, atualizado_em: new Date().toISOString() };
-        if (idx >= 0) db.erp_configs[idx] = item;
-        else db.erp_configs.push(item);
-      },
-      { agregado: 'CONFIGS', tipo: 'waha_config.atualizada', payload: { baseUrl: valorJson.baseUrl, defaultSession: valorJson.defaultSession } }
-    );
-
-    await registrarAuditLog('Admin', 'CONFIGURAR_WAHA', `Parâmetros do WAHA atualizados: ${valorJson.baseUrl || 'Sem URL'}`, req.ip);
-    res.json({ ok: true, config: { ...valorJson, apiKey: valorJson.apiKey ? '***' : '' } });
-  } catch (e: any) {
-    res.status(500).json({ ok: false, erro: e.message });
-  }
-});
-
-app.post('/api/v50/waha/enviar-teste', async (req: Request, res: Response) => {
-  try {
-    const { telefone, texto, session } = req.body || {};
-    if (!telefone) return res.status(400).json({ ok: false, erro: 'Informe o telefone de destino.' });
-    const msg = String(texto || 'Teste de conectividade Urutau via WAHA.').trim();
-    const resultado = await enviarMensagemWAHA(telefone, msg, session);
-    res.json(resultado);
-  } catch (e: any) {
-    res.status(500).json({ ok: false, erro: e.message });
-  }
-});
-
 app.post('/api/v50/auth/solicitar-token-wpp', async (req: Request, res: Response) => {
   try {
     const { telefone, usuario_id, empresa_id, identificador } = req.body;
@@ -4198,33 +4122,6 @@ app.post('/api/erp/empresas/alterar-licenca', async (req: Request, res: Response
   }
 });
 
-app.get('/api/erp/licenca-status', (req: Request, res: Response) => {
-  const empId = Number(req.query.empresa_id || 1);
-  const emp = db.empresas.find((e) => Number(e.id) === empId) || db.empresas[0];
-  if (!emp) {
-    res.json({
-      ok: true,
-      empresa_id: 1,
-      nivel_acesso_licenca: 'uso_completo',
-      permite_operacao: true,
-      permite_leitura: true,
-      permite_download: true
-    });
-    return;
-  }
-  const nivel = emp.nivel_acesso_licenca || 'uso_completo';
-  res.json({
-    ok: true,
-    empresa_id: emp.id,
-    nome_empresa: emp.nome,
-    nivel_acesso_licenca: nivel,
-    observacao_licenca: emp.observacao_licenca || '',
-    permite_operacao: nivel === 'uso_completo',
-    permite_leitura: nivel === 'uso_completo' || nivel === 'somente_leitura',
-    permite_download: true
-  });
-});
-
 app.post('/api/v50/empresas/conectar-waha', async (req: Request, res: Response) => {
   try {
     const { empresa_id, status, wpp_comercial_numero } = req.body;
@@ -4265,91 +4162,6 @@ app.post('/api/v50/empresas/conectar-waha', async (req: Request, res: Response) 
     });
   } catch (e: any) {
     res.status(500).json({ erro: e.message });
-  }
-});
-
-app.post('/api/erp/bot-interno/salvar-config', async (req: Request, res: Response) => {
-  try {
-    const {
-      empresa_id,
-      bot_interno_numero,
-      usar_wpp_pessoal_como_bot,
-      whatsapp_pessoal_titular,
-      bot_interno_status,
-      alertas_equipe_config,
-      disparar_teste_equipe
-    } = req.body || {};
-
-    const emp =
-      db.empresas.find((e) => Number(e.id) === Number(empresa_id || 1)) || db.empresas[0];
-    if (!emp) {
-      res.status(404).json({ ok: false, erro: 'Empresa não localizada.' });
-      return;
-    }
-
-    if (bot_interno_numero !== undefined) {
-      const resolvido = resolverTelefoneBanco(String(bot_interno_numero));
-      emp.bot_interno_numero =
-        resolvido.telefoneResolvido || String(bot_interno_numero).replace(/\D/g, '');
-      emp.waha_numero = emp.bot_interno_numero;
-    }
-    if (usar_wpp_pessoal_como_bot !== undefined) {
-      emp.usar_wpp_pessoal_como_bot = Boolean(usar_wpp_pessoal_como_bot);
-    }
-    if (whatsapp_pessoal_titular !== undefined) {
-      emp.whatsapp_pessoal_titular = String(whatsapp_pessoal_titular).replace(/\D/g, '');
-    }
-    if (bot_interno_status !== undefined) {
-      emp.bot_interno_status = bot_interno_status;
-      emp.bot_interno_autenticado_real = bot_interno_status === 'Conectado';
-    }
-    if (alertas_equipe_config && typeof alertas_equipe_config === 'object') {
-      emp.alertas_equipe_config = {
-        escalas: Boolean(alertas_equipe_config.escalas),
-        estoque: Boolean(alertas_equipe_config.estoque),
-        fechamento_caixa: Boolean(alertas_equipe_config.fechamento_caixa),
-        ponto_gps: Boolean(alertas_equipe_config.ponto_gps)
-      };
-    }
-
-    if (disparar_teste_equipe) {
-      db.erp_notificacoes.unshift({
-        id: nextId(db.erp_notificacoes),
-        titulo: `Comunicado Interno do Bot Urutau — ${emp.nome}`,
-        mensagem: `Bot Interno (${emp.bot_interno_numero || 'Sem número'}) ativo exclusivamente para comunicação com a Equipe Interna e Empresário (sem atendimento a clientes).`,
-        tipo: 'aviso_geral',
-        remetente_nome: 'Bot Interno Urutau',
-        remetente_cargo: 'Assistente Interno da Equipe',
-        destinatario_grupo: 'todos',
-        destino_wpp: emp.bot_interno_numero || '',
-        horario_disparo: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-        status: 'Enviado WhatsApp',
-        arquivado_legal: false,
-        criado_em: new Date().toISOString()
-      });
-    }
-
-    saveDbToDisk();
-    await cacheERP.invalidatePrefix('erp:');
-    sseBroker.emit('bot_interno.atualizado', {
-      empresa_id: emp.id,
-      bot_interno_numero: emp.bot_interno_numero,
-      bot_interno_status: emp.bot_interno_status
-    });
-
-    await registrarAuditLog(
-      'Empresário',
-      'CONFIGURAR_BOT_INTERNO_EQUIPE',
-      `Bot Interno da equipe da empresa "${emp.nome}" configurado no número [${emp.bot_interno_numero}] com status [${emp.bot_interno_status}]`,
-      req.ip
-    );
-
-    res.json({
-      ok: true,
-      empresa: emp
-    });
-  } catch (e: any) {
-    res.status(500).json({ ok: false, erro: e.message });
   }
 });
 
@@ -4407,32 +4219,6 @@ app.post('/api/erp/wpp-bot/iniciar-conexao', async (req: Request, res: Response)
       status: finalState.status || 'PRONTO_PARA_CONECTAR',
       gerado_em: new Date().toISOString()
     });
-  } catch (e: any) {
-    res.status(500).json({ ok: false, erro: e.message });
-  }
-});
-
-app.get('/api/v50/whatsapp/status', (_req: Request, res: Response) => {
-  res.json({
-    ok: true,
-    state: embeddedWhatsApp.getState()
-  });
-});
-
-app.post('/api/v50/whatsapp/iniciar', async (req: Request, res: Response) => {
-  try {
-    const { telefone } = req.body || {};
-    const state = await embeddedWhatsApp.iniciarConexao(telefone);
-    res.json({ ok: true, state });
-  } catch (e: any) {
-    res.status(500).json({ ok: false, erro: e.message });
-  }
-});
-
-app.post('/api/v50/whatsapp/desconectar', async (_req: Request, res: Response) => {
-  try {
-    const state = await embeddedWhatsApp.desconectar();
-    res.json({ ok: true, state });
   } catch (e: any) {
     res.status(500).json({ ok: false, erro: e.message });
   }
@@ -4499,7 +4285,6 @@ const servirBinarioUrutauExe = (req: Request, res: Response) => {
 };
 
 app.get('/api/desktop/urutau.exe', servirBinarioUrutauExe);
-app.get('/api/desktop/instalador-windows', servirBinarioUrutauExe);
 
 app.post('/api/erp/onboarding-empresario', async (req: Request, res: Response) => {
   try {
@@ -6160,19 +5945,6 @@ app.post('/api/cadastros/salvar', async (req: Request, res: Response) => {
   }
 });
 
-app.post('/api/erp/resolver-whatsapp', (req: Request, res: Response) => {
-  try {
-    const { input, usuario_id, empresa_id } = req.body;
-    const userRef = usuario_id
-      ? db.usuarios.find((u) => Number(u.id) === Number(usuario_id))
-      : db.usuarios[0];
-    const resultado = resolverTelefoneBanco(String(input || ''), userRef, Number(empresa_id || 1));
-    res.json({ ok: true, ...resultado });
-  } catch (e: any) {
-    res.status(500).json({ erro: e.message });
-  }
-});
-
 app.post('/api/unidades/salvar', async (req: Request, res: Response) => {
   try {
     const {
@@ -6537,25 +6309,6 @@ function atualizarVinculoInterno(
   }
 }
 
-app.post('/api/erp/salvar-vinculos', async (req: Request, res: Response) => {
-  try {
-    const { tabela, colunaId, colunaAlvo, idPrincipal, idsAlvo } = req.body;
-    if (!espelhoTabelasRel[tabela]) return res.status(400).json({ erro: 'Tabela de vínculo N:N inválida.' });
-
-    await executarComOutbox(
-      () => {
-        atualizarVinculoInterno(tabela, colunaId, colunaAlvo, Number(idPrincipal), idsAlvo);
-      },
-      { agregado: 'VINCULOS', tipo: 'vinculos.atualizados', payload: { tabela, idPrincipal } }
-    );
-
-    await registrarAuditLog('Admin', 'ATUALIZAR_MATRIZ_NN', `Vínculos N:N atualizados em ${tabela} (#${idPrincipal})`, req.ip);
-    res.json({ ok: true });
-  } catch (e: any) {
-    res.status(500).json({ erro: e.message });
-  }
-});
-
 app.post('/api/v46/escala/salvar-movimento', async (req: Request, res: Response) => {
   try {
     const { id, tipo, usuario_id, usuarios_lote, data, motivo, unidade_id, setor_id } = req.body;
@@ -6651,10 +6404,6 @@ app.post('/api/v46/rateio/salvar-fechamento', async (req: Request, res: Response
   } catch (e: any) {
     res.status(500).json({ erro: e.message });
   }
-});
-
-app.get('/api/agenda/completo', (_req: Request, res: Response) => {
-  res.json({ eventos: db.eventos_agenda.filter((e) => !e.arquivado_legal) });
 });
 
 app.post('/api/agenda/salvar', async (req: Request, res: Response) => {
@@ -8028,48 +7777,6 @@ app.post('/api/v20/chat/enviar', async (req: Request, res: Response) => {
   }
 });
 
-app.post('/api/v20/chat/salvar-instancia', async (req: Request, res: Response) => {
-  try {
-    const { id, nome, canal, numero, sessao_id, status } = req.body;
-    if (!nome) return res.status(400).json({ erro: 'Informe o nome da instância.' });
-
-    await executarComOutbox(
-      () => {
-        if (id) {
-          const idx = db.instancias_chat.findIndex((i) => Number(i.id) === Number(id));
-          if (idx >= 0) {
-            db.instancias_chat[idx] = {
-              ...db.instancias_chat[idx],
-              nome,
-              canal: canal || 'WhatsApp (WAHA Core)',
-              numero: numero || '',
-              sessao_id: sessao_id || `urutau_sess_${Date.now()}`,
-              status: status || 'Conectado',
-              ultima_sincronia: new Date().toISOString()
-            };
-          }
-        } else {
-          db.instancias_chat.push({
-            id: nextId(db.instancias_chat),
-            nome,
-            canal: canal || 'WhatsApp (WAHA Core)',
-            numero: numero || '',
-            sessao_id: sessao_id || `urutau_sess_${Date.now()}`,
-            status: status || 'Conectado',
-            mensagens_hoje: 0,
-            ultima_sincronia: new Date().toISOString()
-          });
-        }
-      },
-      { agregado: 'CHAT_INSTANCIA', tipo: 'chat.instancia_atualizada', payload: { nome, canal } }
-    );
-
-    res.json({ ok: true });
-  } catch (e: any) {
-    res.status(500).json({ erro: e.message });
-  }
-});
-
 app.post('/api/v20/notificacoes/salvar', async (req: Request, res: Response) => {
   try {
     const { id, titulo, mensagem, destino_wpp, horario_disparo, status } = req.body;
@@ -8110,183 +7817,6 @@ app.post('/api/v20/notificacoes/salvar', async (req: Request, res: Response) => 
   } catch (e: any) {
     res.status(500).json({ erro: e.message });
   }
-});
-
-const processarMensagemWebhookWAHA = async (req: Request, res: Response) => {
-  try {
-    const sessaoInterna = extrairSessaoRequisicao(req);
-    const isDirectWebhook = !sessaoInterna;
-    if (isDirectWebhook) {
-      const sigHeader =
-        (req.headers['x-urutau-webhook-signature'] as string | undefined) ||
-        (req.headers['x-waha-signature'] as string | undefined) ||
-        (req.headers['x-hmac-sha256'] as string | undefined);
-      const rawBodyStr =
-        typeof (req as any).rawBody === 'string'
-          ? (req as any).rawBody
-          : JSON.stringify(req.body || {});
-      if (!verifyWebhookSignatureConstantTime(rawBodyStr, sigHeader, WEBHOOK_HMAC_SECRET)) {
-        return res.status(401).json({
-          ok: false,
-          codigo: 'WEBHOOK_ASSINATURA_INVALIDA',
-          erro: 'Assinatura HMAC-SHA256 obrigatoria ausente ou invalida para webhook externo.'
-        });
-      }
-    }
-
-    const payload = req.body || {};
-    const remetenteTelefone = payload.from || payload.telefone || payload.sender || '5591999990001';
-    const textoMensagem = payload.body || payload.texto || payload.text || '';
-    const nomeContato = payload.pushName || payload.remetente || 'Gestor Operacional';
-    const empresaId = payload.empresa_id ? Number(payload.empresa_id) : sessaoInterna?.emp || 1;
-
-    if (!textoMensagem) {
-      return res.status(400).json({ erro: 'Conteúdo da mensagem ausente.' });
-    }
-
-    const rawEventId = String(payload.event_id || payload.id || '').trim();
-    if (rawEventId) {
-      const rawBodyStr =
-        typeof (req as any).rawBody === 'string'
-          ? (req as any).rawBody
-          : JSON.stringify(payload);
-      const firstTime = await webhookAndHardLimitService.registerIdempotentChatWebhookEvent({
-        eventId: rawEventId,
-        empresaId: Number(empresaId || 1),
-        rawBody: rawBodyStr
-      });
-      if (!firstTime) {
-        return res.status(200).json({
-          ok: true,
-          idempotent_replay: true,
-          event_id: rawEventId,
-          resposta: 'Evento ja processado anteriormente (idempotencia garantida).'
-        });
-      }
-    }
-
-    await webhookAndHardLimitService.enforceAiConsumptionHardLimit(Number(empresaId || 1));
-
-    const agora = new Date();
-    const horarioStr = `${String(agora.getHours()).padStart(2, '0')}:${String(agora.getMinutes()).padStart(2, '0')}`;
-    const cleanTel = String(remetenteTelefone).replace(/\D/g, '');
-
-    const checkBloqueioWpp = verificarBloqueioClienteFornecedor(cleanTel || nomeContato);
-    if (checkBloqueioWpp.bloqueado) {
-      await registrarAuditLog(
-        checkBloqueioWpp.cadastro?.nome || nomeContato,
-        'BLOQUEIO_INTERACAO_BOT_WPP',
-        `Interação via WhatsApp bloqueada para [${cleanTel}]: Clientes e Fornecedores são proibidos de interagir com o sistema.`,
-        req.ip,
-        'BLOQUEADO'
-      );
-      return res.status(403).json({
-        ok: false,
-        bloqueado: true,
-        erro: 'INTERAÇÃO BLOQUEADA: Clientes e Fornecedores são proibidos de interagir com o sistema. Apenas Colaboradores (Efetivo/Free) e Gestores pertencem à Comunidade via WhatsApp.'
-      });
-    }
-
-    db.mensagens_chat.push({
-      id: nextId(db.mensagens_chat),
-      instancia_id: 1,
-      remetente: nomeContato,
-      contato: cleanTel,
-      direcao: 'recebida',
-      texto: textoMensagem,
-      horario: horarioStr
-    });
-
-    const resultadoIA = await geminiBot.processarMensagem({
-      remetenteTelefone: cleanTel,
-      nomeContato,
-      textoMensagem: textoMensagem || undefined,
-      empresaId,
-      usuarioIdExplicito: sessaoInterna?.uid || (payload.usuario_id ? Number(payload.usuario_id) : undefined)
-    });
-
-    const agoraResp = new Date();
-    const horarioResp = `${String(agoraResp.getHours()).padStart(2, '0')}:${String(agoraResp.getMinutes()).padStart(2, '0')}`;
-    const idResp = nextId(db.mensagens_chat);
-
-    db.mensagens_chat.push({
-      id: idResp,
-      instancia_id: 1,
-      remetente: 'Urutau IA',
-      contato: cleanTel,
-      direcao: 'enviada',
-      texto: resultadoIA.resposta,
-      horario: horarioResp
-    });
-
-    saveDbToDisk();
-
-    sseBroker.emit('chat.nova_mensagem', {
-      id: idResp,
-      remetente: 'Urutau IA',
-      contato: cleanTel,
-      texto: resultadoIA.resposta,
-      toolCalls: resultadoIA.toolCallsExecutadas,
-      colaboradorIdentificado: resultadoIA.colaboradorIdentificado,
-      horario: horarioResp
-    });
-
-    res.json({
-      ok: true,
-      remetente: cleanTel,
-      resposta: resultadoIA.resposta,
-      toolCallsExecutadas: resultadoIA.toolCallsExecutadas || [],
-      colaboradorIdentificado: resultadoIA.colaboradorIdentificado
-    });
-  } catch (err: any) {
-    if (err instanceof HardLimitExceededError) {
-      return handleDomainErrorResponse(err, res);
-    }
-    console.error('[WAHA Webhook] Erro ao processar:', err);
-    res.status(500).json({ erro: err?.message || 'Erro interno no processamento do agente WhatsApp.' });
-  }
-};
-
-app.post('/api/waha/webhook', processarMensagemWebhookWAHA);
-app.post('/api/v50/waha/webhook', processarMensagemWebhookWAHA);
-app.post('/api/v50/chat/ia-interagir', processarMensagemWebhookWAHA);
-
-app.get('/api/v50/chat/ia-status', (_req: Request, res: Response) => {
-  res.json({
-    ok: true,
-    modelo: 'gemini-4-hydrogen',
-    gemini_ativo: Boolean(process.env.GEMINI_API_KEY),
-    modos_suportados: ['texto', 'function_calling', 'confirmacao_2_etapas', 'alertas_proativos', 'filtro_estrito_cargo'],
-    ferramentas_disponiveis: [
-      'consultar_escalas_do_dia',
-      'lancar_movimento_escala',
-      'solicitar_troca_turno',
-      'consultar_estoque_critico',
-      'consultar_saldo_item_estoque',
-      'dar_baixa_estoque',
-      'atualizar_saldo_estoque',
-      'solicitar_compra_insumo',
-      'solicitar_recebimento_mercadoria',
-      'solicitar_lancamento_caixa',
-      'consultar_resumo_financeiro_caixa',
-      'consultar_rateio_dia',
-      'solicitar_fechamento_rateio',
-      'consultar_reservas_do_dia',
-      'criar_reserva_salao',
-      'atualizar_status_reserva',
-      'consultar_agenda_operacional',
-      'criar_compromisso_agenda',
-      'consultar_status_checklists',
-      'concluir_checklist_setor',
-      'criar_item_checklist',
-      'solicitar_adiantamento_vale',
-      'consultar_prontuario_rh',
-      'consultar_cmv_produto',
-      'buscar_freelancers_match',
-      'solicitar_contratacao_freelancer',
-      'registrar_ocorrencia_turno'
-    ]
-  });
 });
 
 app.get('/api/public/empresa-portal', (req: Request, res: Response) => {
@@ -9787,25 +9317,6 @@ app.post('/api/lgpd/direitos-titular/anonimizar', async (req: Request, res: Resp
   }
 });
 
-app.post('/api/teste/fila-aprovacoes/aprovar', async (req: Request, res: Response) => {
-  try {
-    const { id, status, aprovado_por } = req.body;
-    const item = db.fila_aprovacoes_pendentes.find((f) => Number(f.id) === Number(id));
-    if (!item) return res.status(404).json({ erro: 'Registro de fila de sombra não encontrado.' });
-
-    item.status = status || 'APROVADO';
-    item.aprovado_por = aprovado_por || 'Admin Master';
-    item.aprovado_em = new Date().toISOString();
-    saveDbToDisk();
-    await cacheERP.invalidatePrefix('erp:');
-    sseBroker.emit('sombra.aprovacao_atualizada', item);
-    await registrarAuditLog(aprovado_por || 'Admin Master', 'HOMOLOGACAO_FILA_SOMBRA', `Item #${id} (${item.titulo}) marcado como ${item.status}`, req.ip, 'Super Admin');
-    res.json({ ok: true, item });
-  } catch (e: any) {
-    res.status(500).json({ erro: e.message });
-  }
-});
-
 app.get('/api/erp/vps-status', (_req: Request, res: Response) => {
   const memTotalMB = Math.round(os.totalmem() / 1024 / 1024);
   const memLivreMB = Math.round(os.freemem() / 1024 / 1024);
@@ -10053,11 +9564,6 @@ const handleRestaurarArquivado = async (req: Request, res: Response) => {
 };
 
 app.post('/api/erp/restaurar-arquivado', handleRestaurarArquivado);
-app.post('/api/cadastros/restaurar', handleRestaurarArquivado);
-
-app.get('/api/health', (_req: Request, res: Response) => {
-  res.json({ status: 'ok', sistema: 'Urutau', ambiente: AMBIENTE });
-});
 
 app.get('/api/erp/download-backup-dados', (_req: Request, res: Response) => {
   try {
@@ -10331,7 +9837,6 @@ function buildCleanVpsFullCodePayload() {
     { relPath: 'src/server/services/postgresBackupScheduler.ts', category: 'backend', label: 'src/server/services/postgresBackupScheduler.ts' },
     { relPath: 'src/server/workers/postgresBackupWorker.ts', category: 'backend', label: 'src/server/workers/postgresBackupWorker.ts' },
     { relPath: 'src/server/controllers/securityAndZeroTrustController.ts', category: 'backend', label: 'src/server/controllers/securityAndZeroTrustController.ts' },
-    { relPath: 'src/services/geminiBotService.ts', category: 'backend', label: 'src/services/geminiBotService.ts' },
     { relPath: 'src/services/embeddedWhatsAppService.ts', category: 'backend', label: 'src/services/embeddedWhatsAppService.ts' },
     { relPath: 'src/types/erp.ts', category: 'frontend', label: 'src/types/erp.ts' },
     { relPath: 'src/services/offlineSyncEngine.ts', category: 'frontend', label: 'src/services/offlineSyncEngine.ts' },
@@ -10343,14 +9848,11 @@ function buildCleanVpsFullCodePayload() {
     { relPath: 'src/components/OperationalTabsPart1.tsx', category: 'frontend', label: 'src/components/OperationalTabsPart1.tsx' },
     { relPath: 'src/components/OperationalTabsPart2.tsx', category: 'frontend', label: 'src/components/OperationalTabsPart2.tsx' },
     { relPath: 'src/components/CargosTab.tsx', category: 'frontend', label: 'src/components/CargosTab.tsx' },
-    { relPath: 'src/components/EnvironmentPortalsHub.tsx', category: 'frontend', label: 'src/components/EnvironmentPortalsHub.tsx' },
     { relPath: 'src/components/FechamentoCaixaDiarioPanel.tsx', category: 'frontend', label: 'src/components/FechamentoCaixaDiarioPanel.tsx' },
     { relPath: 'src/components/ModuleIntegrityBoundary.tsx', category: 'frontend', label: 'src/components/ModuleIntegrityBoundary.tsx' },
     { relPath: 'src/components/PdvHibridoTab.tsx', category: 'frontend', label: 'src/components/PdvHibridoTab.tsx' },
-    { relPath: 'src/components/UrutauLocationGoogleMap.tsx', category: 'frontend', label: 'src/components/UrutauLocationGoogleMap.tsx' },
     { relPath: 'src/components/UrutauTableFloorPlan.tsx', category: 'frontend', label: 'src/components/UrutauTableFloorPlan.tsx' },
     { relPath: 'src/components/UrutauWindowsExplorerModal.tsx', category: 'frontend', label: 'src/components/UrutauWindowsExplorerModal.tsx' },
-    { relPath: 'src/components/WhatsAppAiHub.tsx', category: 'frontend', label: 'src/components/WhatsAppAiHub.tsx' },
     { relPath: 'src/components/ZeroTrustGovernancePanel.tsx', category: 'frontend', label: 'src/components/ZeroTrustGovernancePanel.tsx' },
     { relPath: 'src/components/OfflineSyncCenter.tsx', category: 'frontend', label: 'src/components/OfflineSyncCenter.tsx' },
     { relPath: 'src/components/PwaInstallBanner.tsx', category: 'frontend', label: 'src/components/PwaInstallBanner.tsx' },
@@ -13173,14 +12675,6 @@ export async function initServerForTests(customDatabaseUrl?: string) {
   hybridStorageService = new HybridStorageService(freshEngine);
   await initDatabase();
   await commerceRepository.syncCatalogAndStockFromMemoryDb(db);
-  geminiBot = new GeminiBotService({
-    db,
-    executarComOutbox,
-    registrarAuditLog,
-    nextId,
-    saveDbToDisk,
-    sseBroker
-  });
   return {
     app,
     db,
@@ -13191,23 +12685,120 @@ export async function initServerForTests(customDatabaseUrl?: string) {
   };
 }
 
-async function startServer() {
-  await initDatabase();
-  try {
-    await commerceRepository.syncCatalogAndStockFromMemoryDb(db);
-  } catch (pgSyncErr: any) {
-    console.warn('[PostgreSQL Sync] Aviso durante sincronizacao inicial:', pgSyncErr?.message);
-  }
-  startPostgresBackupWorkerThread();
+let currentBootStage: BootStage = 'env_validation';
 
-  geminiBot = new GeminiBotService({
-    db,
-    executarComOutbox,
-    registrarAuditLog,
-    nextId,
-    saveDbToDisk,
-    sseBroker
-  });
+async function withBootTimeout<T>(
+  work: Promise<T>,
+  timeoutMs: number,
+  operationLabel: string
+): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race<T>([
+      work,
+      new Promise<T>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(`Timeout (${timeoutMs}ms) excedido na etapa ${operationLabel}.`));
+        }, timeoutMs);
+        timer.unref?.();
+      })
+    ]);
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+async function startServer() {
+  currentBootStage = 'env_validation';
+  const isProductionRuntime = process.env.NODE_ENV === 'production';
+  const rawDatabaseUrl = String(process.env.DATABASE_URL ?? '').trim();
+  const strictPostgresRequired =
+    isProductionRuntime ||
+    isStagingEnvironment() ||
+    String(process.env.APP_ENV || '').trim().toLowerCase() === 'production' ||
+    rawDatabaseUrl.length > 0;
+
+  let resolvedPort = PORT;
+  if (strictPostgresRequired) {
+    const validatedEnv = validateRequiredEnv(process.env, process.argv.slice(2));
+    resolvedPort = validatedEnv.port;
+    logBootInfo('env_validation', 'Variaveis de ambiente obrigatorias validadas com sucesso.', {
+      details: { port: resolvedPort }
+    });
+  } else {
+    resolvedPort = resolveListenPort(process.env, process.argv.slice(2));
+    logBootWarn(
+      'env_validation',
+      'DATABASE_URL ausente em desenvolvimento local; executando sem pool PostgreSQL externo.',
+      { details: { port: resolvedPort } }
+    );
+  }
+
+  currentBootStage = 'storage_init';
+  const storageResult = await initializeBaseStorageDirectories();
+  setSubsystemHealth(
+    'storage',
+    storageResult.status,
+    storageResult.failedDirs.length > 0
+      ? storageResult.failedDirs.map((item) => item.code).join(',')
+      : undefined
+  );
+
+  currentBootStage = 'database';
+  const dbBootTimeoutMs = Math.max(3000, Number(process.env.DB_BOOT_TIMEOUT_MS || 15000));
+  await withBootTimeout(initDatabase(), dbBootTimeoutMs, 'initDatabase');
+
+  const pgEngine = getPostgresEngine();
+  if (pgEngine.isConfigured()) {
+    const pgReady = await withBootTimeout(
+      pgEngine.ensureReady(),
+      dbBootTimeoutMs,
+      'postgres.ensureReady'
+    );
+    if (!pgReady) {
+      if (isStagingEnvironment() && pgEngine.isReadOnlyPermissionError()) {
+        logBootWarn(
+          'database',
+          'Usuario PostgreSQL somente-leitura detectado em staging; pulando DDL de migrations.',
+          { details: { code: pgEngine.getLastErrorCode() || '42501' } }
+        );
+      } else if (isProductionRuntime) {
+        throw new Error(
+          pgEngine.getLastError() || 'Falha ao conectar ou aplicar migrations no PostgreSQL no boot.'
+        );
+      } else {
+        logBootWarn(
+          'database',
+          'PostgreSQL indisponivel em desenvolvimento local; operando em modo fallback local.',
+          { details: { reason: pgEngine.getLastError() || 'connection_unavailable' } }
+        );
+      }
+    }
+  }
+
+  try {
+    await withBootTimeout(
+      commerceRepository.syncCatalogAndStockFromMemoryDb(db),
+      dbBootTimeoutMs,
+      'syncCatalogAndStockFromMemoryDb'
+    );
+  } catch (syncErr: any) {
+    const pgCode = String(syncErr?.code || '');
+    if (isStagingEnvironment() && (pgCode === '42501' || pgCode === '25006')) {
+      logBootWarn(
+        'database',
+        'Sincronizacao inicial de catalogo ignorada em staging devido a usuario PostgreSQL somente-leitura.',
+        { details: { code: pgCode } }
+      );
+    } else {
+      throw syncErr;
+    }
+  }
+  logBootInfo('database', 'Banco de dados e catalogo transacional inicializados com sucesso.');
+
+  currentBootStage = 'http_listen';
 
   embeddedWhatsApp.setStatusChangeCallback((state) => {
     sseBroker.emit('whatsapp.status_atualizado', state);
@@ -13253,47 +12844,11 @@ async function startServer() {
       texto: textoMensagem,
       horario
     });
-
-    try {
-      await webhookAndHardLimitService.enforceAiConsumptionHardLimit(1);
-    } catch {
-      return;
-    }
-
-    const resultadoIA = await geminiBot.processarMensagem({
-      remetenteTelefone: cleanTel,
-      nomeContato,
-      textoMensagem
-    });
-
-    if (resultadoIA?.resposta) {
-      const horaResp = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-      db.mensagens_chat.push({
-        id: nextId(db.mensagens_chat),
-        instancia_id: 1,
-        remetente: 'Urutau IA',
-        contato: cleanTel,
-        direcao: 'enviada',
-        texto: resultadoIA.resposta,
-        horario: horaResp
-      });
-      saveDbToDisk();
-
-      sseBroker.emit('chat.nova_mensagem', {
-        id: nextId(db.mensagens_chat),
-        remetente: 'Urutau IA',
-        contato: cleanTel,
-        direcao: 'enviada',
-        texto: resultadoIA.resposta,
-        horario: horaResp
-      });
-      return resultadoIA.resposta;
-    }
   });
 
   const monitorTimer = setInterval(() => {
     try {
-      if (!db || !geminiBot) return;
+      if (!db) return;
       const agora = new Date();
       const horaStr = `${String(agora.getHours()).padStart(2, '0')}:${String(agora.getMinutes()).padStart(2, '0')}`;
 
@@ -13386,13 +12941,61 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Urutau ERP (${AMBIENTE}) ativo na porta ${PORT} — PostgreSQL Pool, Backup Horário Drive, Storage Híbrido Multi-Tenant e Zero-Trust.`);
+  const httpServer = app.listen(resolvedPort, '0.0.0.0', () => {
+    logBootInfo('http_listen', 'Urutau ERP ativo e escutando requisicoes HTTP.', {
+      details: { port: resolvedPort, ambiente: AMBIENTE }
+    });
+
+    currentBootStage = 'backup_worker';
+    void launchBackupWorkerSafely(() => startPostgresBackupWorkerThread());
   });
+
+  httpServer.on('error', (listenErr: Error) => {
+    logBootError('http_listen', 'Falha ao iniciar listener HTTP na porta configurada.', {
+      error: listenErr,
+      port: resolvedPort
+    });
+    process.exit(1);
+  });
+
+  let shuttingDown = false;
+  const handleGracefulShutdown = (signal: NodeJS.Signals) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    currentBootStage = 'shutdown';
+    logBootInfo('shutdown', 'Sinal de encerramento recebido; iniciando shutdown gracioso.', {
+      details: { signal }
+    });
+
+    const forceExitTimer = setTimeout(() => {
+      logBootError('shutdown', 'Timeout no shutdown gracioso; encerrando processo com erro.');
+      process.exit(1);
+    }, 10000);
+    forceExitTimer.unref?.();
+
+    httpServer.close(async () => {
+      try {
+        await getPostgresEngine().close();
+        logBootInfo('shutdown', 'Servidor HTTP e pool PostgreSQL encerrados com sucesso.');
+        clearTimeout(forceExitTimer);
+        process.exit(0);
+      } catch (closeErr) {
+        logBootError('shutdown', 'Erro ao encerrar pool PostgreSQL durante shutdown.', {
+          error: closeErr
+        });
+        clearTimeout(forceExitTimer);
+        process.exit(1);
+      }
+    });
+  };
+
+  process.once('SIGTERM', () => handleGracefulShutdown('SIGTERM'));
+  process.once('SIGINT', () => handleGracefulShutdown('SIGINT'));
 }
 
 if (process.env.NODE_ENV !== 'test') {
   startServer().catch((err) => {
-    console.error('Erro crítico ao inicializar Urutau ERP:', err);
+    logBootError(currentBootStage, 'Falha crítica ao inicializar Urutau ERP', { error: err });
+    process.exit(1);
   });
 }

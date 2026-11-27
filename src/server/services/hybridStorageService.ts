@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { Readable } from 'stream';
 import { fileURLToPath } from 'url';
@@ -169,16 +170,25 @@ export function resolveHotStorageDirectory(): string {
   const resolvedPreferred = path.isAbsolute(preferred)
     ? preferred
     : path.resolve(ROOT_DIR, preferred);
+  const candidates = Array.from(
+    new Set([
+      resolvedPreferred,
+      path.resolve(ROOT_DIR, 'uploads', 'hot-storage'),
+      path.join(os.tmpdir(), 'urutau-hot-storage')
+    ])
+  );
 
-  try {
-    fs.mkdirSync(resolvedPreferred, { recursive: true, mode: 0o755 });
-    fs.accessSync(resolvedPreferred, fs.constants.W_OK);
-    return resolvedPreferred;
-  } catch {
-    const fallbackLocal = path.resolve(ROOT_DIR, 'uploads', 'hot-storage');
-    fs.mkdirSync(fallbackLocal, { recursive: true, mode: 0o755 });
-    return fallbackLocal;
+  for (const candidate of candidates) {
+    try {
+      fs.mkdirSync(candidate, { recursive: true, mode: 0o755 });
+      fs.accessSync(candidate, fs.constants.W_OK);
+      return candidate;
+    } catch {
+      continue;
+    }
   }
+
+  return resolvedPreferred;
 }
 
 function sanitizeFileSlug(originalName: string): string {

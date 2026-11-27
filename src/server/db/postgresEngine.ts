@@ -6,6 +6,7 @@ import os from 'os';
 import path from 'path';
 import zlib from 'zlib';
 import { fileURLToPath } from 'url';
+import { sanitizeString } from '../../../server/infra/bootLogger.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -118,6 +119,7 @@ export class TransactionalPostgresEngine {
   private migrationsCompleted = false;
   private initPromise: Promise<boolean> | null = null;
   private lastConnectionError: string | null = null;
+  private lastConnectionErrorCode: string | null = null;
 
   constructor(customDatabaseUrl?: string) {
     this.env = resolveRuntimeEnvironment();
@@ -132,8 +134,11 @@ export class TransactionalPostgresEngine {
         connectionTimeoutMillis: 10000
       });
 
-      this.pool.on('error', (err) => {
-        this.lastConnectionError = err?.message || 'Erro inesperado no pool PostgreSQL';
+      this.pool.on('error', (err: any) => {
+        this.lastConnectionErrorCode = err?.code ? String(err.code) : null;
+        this.lastConnectionError = sanitizeString(
+          err?.message || 'Erro inesperado no pool PostgreSQL'
+        );
         console.error('[PostgreSQL Pool Error]', this.lastConnectionError);
       });
     }
@@ -149,6 +154,14 @@ export class TransactionalPostgresEngine {
 
   public getLastError(): string | null {
     return this.lastConnectionError;
+  }
+
+  public getLastErrorCode(): string | null {
+    return this.lastConnectionErrorCode;
+  }
+
+  public isReadOnlyPermissionError(): boolean {
+    return this.lastConnectionErrorCode === '42501' || this.lastConnectionErrorCode === '25006';
   }
 
   public getEnvironment(): RuntimeEnvironment {
@@ -180,9 +193,13 @@ export class TransactionalPostgresEngine {
           await this.runPendingMigrations();
           this.migrationsCompleted = true;
           this.lastConnectionError = null;
+          this.lastConnectionErrorCode = null;
           return true;
         } catch (err: any) {
-          this.lastConnectionError = err?.message || 'Falha ao conectar ao PostgreSQL';
+          this.lastConnectionErrorCode = err?.code ? String(err.code) : null;
+          this.lastConnectionError = sanitizeString(
+            err?.message || 'Falha ao conectar ao PostgreSQL'
+          );
           console.warn('[PostgreSQL] Conexao indisponivel no momento:', this.lastConnectionError);
           this.initPromise = null;
           return false;
@@ -218,8 +235,38 @@ export class TransactionalPostgresEngine {
     }
   }
 
+  private async fetchAppliedMigrationsDirect(): Promise<MigrationRecord[]> {
+    const pool = this.getPool();
+    const res = await pool.query<MigrationRecord>(
+      'SELECT version, filename, checksum_sha256, applied_at_utc::text AS applied_at_utc FROM schema_migrations ORDER BY version ASC'
+    );
+    return res.rows;
+  }
+
   public async runPendingMigrations(): Promise<MigrationRecord[]> {
     const pool = this.getPool();
+    const files = fs.existsSync(MIGRATIONS_DIR)
+      ? fs
+          .readdirSync(MIGRATIONS_DIR)
+          .filter((f) => /^\d{3}_.+\.sql$/i.test(f))
+          .sort((a, b) => a.localeCompare(b))
+      : [];
+
+    let existingRows: MigrationRecord[] | null = null;
+    try {
+      existingRows = await this.fetchAppliedMigrationsDirect();
+    } catch {
+      existingRows = null;
+    }
+
+    if (existingRows !== null) {
+      const appliedByFilename = new Set(existingRows.map((row) => row.filename));
+      const hasPending = files.some((filename) => !appliedByFilename.has(filename));
+      if (!hasPending) {
+        return existingRows;
+      }
+    }
+
     await pool.query(`
       CREATE TABLE IF NOT EXISTS schema_migrations (
         version TEXT PRIMARY KEY,
@@ -229,14 +276,9 @@ export class TransactionalPostgresEngine {
       );
     `);
 
-    if (!fs.existsSync(MIGRATIONS_DIR)) {
-      return this.listAppliedMigrations();
+    if (files.length === 0) {
+      return this.fetchAppliedMigrationsDirect();
     }
-
-    const files = fs
-      .readdirSync(MIGRATIONS_DIR)
-      .filter((f) => /^\d{3}_.+\.sql$/i.test(f))
-      .sort((a, b) => a.localeCompare(b));
 
     for (const filename of files) {
       const numericPrefix = filename.split('_')[0];
@@ -276,17 +318,14 @@ export class TransactionalPostgresEngine {
       });
     }
 
-    return this.listAppliedMigrations();
+    return this.fetchAppliedMigrationsDirect();
   }
 
   public async listAppliedMigrations(): Promise<MigrationRecord[]> {
     if (!this.isConfigured()) return [];
     const ready = await this.ensureReady();
     if (!ready) return [];
-    const res = await this.query<MigrationRecord>(
-      'SELECT version, filename, checksum_sha256, applied_at_utc::text AS applied_at_utc FROM schema_migrations ORDER BY version ASC'
-    );
-    return res.rows;
+    return this.fetchAppliedMigrationsDirect();
   }
 
   public async auditQueryPlans(): Promise<QueryPlanAuditEntry[]> {
