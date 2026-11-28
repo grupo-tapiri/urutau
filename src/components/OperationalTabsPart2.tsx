@@ -9366,7 +9366,7 @@ export function CadastrosPessoasTab(props: CommonTabProps) {
   const { data, onRefresh, showAlert, showConfirm, currentUser, onSwitchCurrentUser } = props;
   const [subHub, setSubHub] = useState<'unificado' | 'empresas' | 'freelancers' | 'equipe' | 'arquivados'>('unificado');
   const [filtroPapel, setFiltroPapel] = useState<'todos' | PapelCadastro | 'comunidade_wpp' | 'bloqueados'>('todos');
-  const [filtroNatureza, setFiltroNatureza] = useState<'todos' | NaturezaCadastro>('todos');
+
   const [busca, setBusca] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [ultimoArquivadoUndo, setUltimoArquivadoUndo] = useState<{
@@ -9688,10 +9688,6 @@ export function CadastrosPessoasTab(props: CommonTabProps) {
         }
       }
 
-      if (filtroNatureza !== 'todos' && nat !== filtroNatureza) {
-        return false;
-      }
-
       if (busca.trim()) {
         const q = busca.toLowerCase();
         const alvo = `${c.nome || ''} ${c.documento || ''} ${c.whatsapp || ''} ${c.cargo_ou_ramo || ''}`.toLowerCase();
@@ -9699,7 +9695,7 @@ export function CadastrosPessoasTab(props: CommonTabProps) {
       }
       return true;
     });
-  }, [todosCadastrosConsolidados, data.empresaAtivaId, filtroPapel, filtroNatureza, busca]);
+  }, [todosCadastrosConsolidados, data.empresaAtivaId, filtroPapel, busca]);
 
   const contadores = useMemo(() => {
     const base = todosCadastrosConsolidados;
@@ -9718,13 +9714,17 @@ export function CadastrosPessoasTab(props: CommonTabProps) {
     };
   }, [todosCadastrosConsolidados]);
 
-  const togglePapel = (papel: PapelCadastro) => {
-    setForm((prev) => {
-      const jaTem = prev.papeis.includes(papel);
-      if (jaTem && prev.papeis.length === 1) return prev;
-      const novos = jaTem ? prev.papeis.filter((p) => p !== papel) : [...prev.papeis, papel];
-      return { ...prev, papeis: novos };
-    });
+  const selecionarCategoriaUnificada = (cat: {
+    natureza: NaturezaCadastro;
+    tipo_pessoa: 'PF' | 'PJ';
+    papel: PapelCadastro;
+  }) => {
+    setForm((prev) => ({
+      ...prev,
+      natureza: cat.natureza,
+      tipo_pessoa: cat.tipo_pessoa,
+      papeis: [cat.papel]
+    }));
   };
 
   const handleOpenNew = (
@@ -9942,6 +9942,7 @@ export function CadastrosPessoasTab(props: CommonTabProps) {
         <div className="flex flex-wrap items-center gap-1 bg-[#0B0D11] p-1 rounded-lg border border-slate-800">
           {[
             { id: 'todos', label: 'Todos', count: contadores.total },
+            { id: 'gestor_conta', label: 'Gestores', count: contadores.gestores },
             { id: 'colaborador_efetivo', label: 'Colaboradores', count: contadores.efetivos },
             { id: 'colaborador_free', label: 'Freelancers', count: contadores.free },
             { id: 'cliente', label: 'Clientes', count: contadores.clientes },
@@ -10039,38 +10040,13 @@ export function CadastrosPessoasTab(props: CommonTabProps) {
         <>
 
           
-          <div className="bg-[#071712] border border-white/10 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  { id: 'todos', label: 'Todas Naturezas' },
-                  { id: 'PF', label: ' PF (CPF)' },
-                  { id: 'PJ', label: ' PJ (CNPJ)' },
-                  { id: 'EMPRESA', label: ' Empresa' },
-                  { id: 'FREELANCER', label: ' Freelancer' }
-                ] as { id: 'todos' | NaturezaCadastro; label: string }[]
-              ).map((nat) => (
-                <button
-                  key={nat.id}
-                  type="button"
-                  onClick={() => setFiltroNatureza(nat.id)}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-                    filtroNatureza === nat.id
-                      ? 'bg-[#F59E0B] text-[#05100C]'
-                      : 'bg-[#05100C] text-slate-300 border border-white/10'
-                  }`}
-                >
-                  {nat.label}
-                </button>
-              ))}
-            </div>
-
+          <div>
             <input
               type="text"
               value={busca}
               onChange={(e) => setBusca(e.target.value)}
-              placeholder="Buscar por nome, CPF/CNPJ, WhatsApp (com ou sem DDD)..."
-              className="flex-1 min-w-[220px] px-3.5 py-2 bg-[#05100C] border border-white/10 rounded-xl text-xs text-white"
+              placeholder="Buscar por nome, CPF/CNPJ, WhatsApp..."
+              className="w-full px-3.5 py-2 bg-[#0B0D11] border border-slate-800 rounded-lg text-xs text-white placeholder-slate-500"
             />
           </div>
 
@@ -10345,7 +10321,7 @@ export function CadastrosPessoasTab(props: CommonTabProps) {
                   const freelancersEmpresa = vinculadosEmpresa.filter(isItemFree);
 
                   const temAlgumFiltroAtivo =
-                    filtroPapel !== 'todos' || filtroNatureza !== 'todos' || busca.trim().length > 0;
+                    filtroPapel !== 'todos' || busca.trim().length > 0;
                   const matchNomeEmpresa =
                     !busca.trim() ||
                     `${emp.nome || ''} ${emp.cnpj || ''} ${emp.ramo || ''}`
@@ -10353,7 +10329,6 @@ export function CadastrosPessoasTab(props: CommonTabProps) {
                       .includes(busca.toLowerCase());
                   if (
                     temAlgumFiltroAtivo &&
-                    filtroNatureza !== 'EMPRESA' &&
                     gestoresEmpresa.length === 0 &&
                     colaboradoresEmpresa.length === 0 &&
                     freelancersEmpresa.length === 0 &&
@@ -10551,13 +10526,13 @@ export function CadastrosPessoasTab(props: CommonTabProps) {
         open={modalOpen}
         title={
           form.id
-            ? `Editar ${form.natureza === 'EMPRESA' ? 'Empresa / Unidade' : 'Cadastro'} — ${form.nome}`
-            : 'Novo Cadastro Unificado (PF/PJ • Empresa • Colaborador • Freelancer)'
+            ? `Editar ${form.natureza === 'EMPRESA' ? 'Empresa' : 'Cadastro'} — ${form.nome}`
+            : 'Novo Cadastro'
         }
         subtitle={
           form.natureza === 'EMPRESA'
-            ? 'Dados institucionais da Empresa / Unidade (Empresas abrigam gestores e colaboradores)'
-            : 'Defina se é Gestor, Colaborador da Empresa, Freelancer, Cliente ou Fornecedor'
+            ? 'Dados da Empresa / Filial'
+            : 'Selecione a categoria e preencha os dados do cadastro'
         }
         maxWidthClass="max-w-3xl"
         onClose={() => setModalOpen(false)}
@@ -10571,141 +10546,113 @@ export function CadastrosPessoasTab(props: CommonTabProps) {
         }
       >
         <div className="space-y-4">
-          <div className="p-3.5 rounded-xl bg-[#071712] border border-[#10B981]/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-            <div>
-              <span className="text-slate-400">Conta que você está usando (Logado):</span>{' '}
-              <strong className="text-[#10B981]">{currentUser?.nome || 'Operador'}</strong>
-            </div>
-            <div>
-              <span className="text-slate-400">Ficha aberta para edição:</span>{' '}
-              <strong className="text-white">{form.nome || 'Novo Cadastro'}</strong>
-              {ehMeuProprioCadastroModal && (
-                <span className="ml-2 px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold">
-                  Sua Própria Conta (Protegida Contra Arquivamento)
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-300 mb-1.5">
-              1. Natureza do Cadastro:
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-slate-300">
+              Categoria do Cadastro
             </label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
               {(
                 [
-                  { id: 'PF', label: 'Pessoa Física (CPF)', tipo: 'PF' },
-                  { id: 'PJ', label: 'Fornecedor PJ (CNPJ)', tipo: 'PJ' },
-                  { id: 'EMPRESA', label: 'Empresa / Filial', tipo: 'PJ' },
-                  { id: 'FREELANCER', label: 'Freelancer / Autônomo', tipo: 'PF' }
-                ] as { id: NaturezaCadastro; label: string; tipo: 'PF' | 'PJ' }[]
-              ).map((nat) => (
-                <button
-                  key={nat.id}
-                  type="button"
-                  onClick={() => {
-                    const novosPapeis: PapelCadastro[] =
-                      nat.id === 'EMPRESA'
-                        ? ['gestor_conta']
-                        : nat.id === 'FREELANCER'
-                        ? ['colaborador_free']
-                        : nat.id === 'PJ'
-                        ? ['fornecedor']
-                        : form.papeis;
-                    setForm({
-                      ...form,
-                      natureza: nat.id,
-                      tipo_pessoa: nat.tipo,
-                      papeis: novosPapeis
-                    });
-                  }}
-                  className={`py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
-                    form.natureza === nat.id
-                      ? 'bg-[#10B981]/20 border-[#10B981] text-white'
-                      : 'bg-[#05100C] border-white/10 text-slate-400'
-                  }`}
-                >
-                  <span>{nat.label}</span>
-                </button>
-              ))}
+                  {
+                    id: 'gestor_conta',
+                    label: 'Gestor / Liderança',
+                    desc: 'Gere equipe, escalas e permissões',
+                    natureza: 'PF',
+                    tipo_pessoa: 'PF',
+                    papel: 'gestor_conta',
+                    acesso: true
+                  },
+                  {
+                    id: 'colaborador_efetivo',
+                    label: 'Colaborador / Técnico',
+                    desc: 'Equipe interna · Acesso ao sistema',
+                    natureza: 'PF',
+                    tipo_pessoa: 'PF',
+                    papel: 'colaborador_efetivo',
+                    acesso: true
+                  },
+                  {
+                    id: 'colaborador_free',
+                    label: 'Freelancer / Autônomo',
+                    desc: 'Diarista / Apoio · Match de diárias',
+                    natureza: 'FREELANCER',
+                    tipo_pessoa: 'PF',
+                    papel: 'colaborador_free',
+                    acesso: true
+                  },
+                  {
+                    id: 'cliente',
+                    label: 'Cliente',
+                    desc: 'Reservas e salão · Sem acesso',
+                    natureza: 'PF',
+                    tipo_pessoa: 'PF',
+                    papel: 'cliente',
+                    acesso: false
+                  },
+                  {
+                    id: 'fornecedor',
+                    label: 'Fornecedor',
+                    desc: 'Estoque e compras · Sem acesso',
+                    natureza: 'PJ',
+                    tipo_pessoa: 'PJ',
+                    papel: 'fornecedor',
+                    acesso: false
+                  },
+                  {
+                    id: 'empresa',
+                    label: 'Empresa / Filial',
+                    desc: 'Cadastro institucional (CNPJ)',
+                    natureza: 'EMPRESA',
+                    tipo_pessoa: 'PJ',
+                    papel: 'gestor_conta',
+                    acesso: false
+                  }
+                ] as {
+                  id: string;
+                  label: string;
+                  desc: string;
+                  natureza: NaturezaCadastro;
+                  tipo_pessoa: 'PF' | 'PJ';
+                  papel: PapelCadastro;
+                  acesso: boolean;
+                }[]
+              ).map((cat) => {
+                const selecionado =
+                  cat.id === 'empresa'
+                    ? form.natureza === 'EMPRESA'
+                    : form.natureza !== 'EMPRESA' &&
+                      (cat.id === 'colaborador_free'
+                        ? form.natureza === 'FREELANCER' || form.papeis.includes('colaborador_free')
+                        : cat.id === 'colaborador_efetivo'
+                        ? form.papeis.includes('colaborador_efetivo') || form.papeis.includes('colaborador')
+                        : form.papeis.includes(cat.papel));
+
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() =>
+                      selecionarCategoriaUnificada({
+                        natureza: cat.natureza,
+                        tipo_pessoa: cat.tipo_pessoa,
+                        papel: cat.papel
+                      })
+                    }
+                    className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                      selecionado
+                        ? cat.acesso
+                          ? 'bg-[#113025] border-[#10B981] text-white'
+                          : 'bg-[#1F1610] border-[#F59E0B] text-white'
+                        : 'bg-[#0B0D11] border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold">{cat.label}</div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">{cat.desc}</div>
+                  </button>
+                );
+              })}
             </div>
           </div>
-
-          {form.natureza === 'EMPRESA' ? (
-            <div className="p-3.5 bg-[#05100C] border border-[#F59E0B]/40 rounded-xl text-xs text-amber-200 space-y-1">
-              <div className="font-bold text-[#F59E0B]">
-                Cadastro Institucional de Empresa / Unidade
-              </div>
-              <div className="text-[11px] text-slate-300">
-                Esta ficha representa uma Empresa. Empresas não são tratadas como colaboradores; os gestores e colaboradores são vinculados dentro desta empresa no painel hierárquico.
-              </div>
-            </div>
-          ) : (
-            <div className="p-3.5 bg-[#05100C] border border-[#10B981]/30 rounded-xl space-y-2.5">
-              <label className="block text-xs font-bold text-[#10B981]">
-                2. Selecione o Papel no Sistema (define hierarquia e acesso à Comunidade WhatsApp):
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                {(
-                  [
-                    {
-                      id: 'gestor_conta',
-                      label: 'Gestor / Liderança',
-                      desc: '1º Nível (Acima de Colaboradores) • Gere Equipe',
-                      wpp: true
-                    },
-                    {
-                      id: 'colaborador_efetivo',
-                      label: 'Colaborador / Técnico',
-                      desc: '2º Nível (Dentro da Empresa) • Comunidade WPP',
-                      wpp: true
-                    },
-                    {
-                      id: 'colaborador_free',
-                      label: 'Colaborador Free / Autônomo',
-                      desc: 'Diarista / Apoio • Match de Diárias',
-                      wpp: true
-                    },
-                    {
-                      id: 'cliente',
-                      label: 'Cliente',
-                      desc: 'Reservas/Salão (Sem acesso ao sistema)',
-                      wpp: false
-                    },
-                    {
-                      id: 'fornecedor',
-                      label: 'Fornecedor',
-                      desc: 'Estoque/Compras (Sem acesso ao sistema)',
-                      wpp: false
-                    }
-                  ] as { id: PapelCadastro; label: string; desc: string; wpp: boolean }[]
-                ).map((p) => {
-                  const marcado =
-                    form.papeis.includes(p.id) ||
-                    (p.id === 'colaborador_efetivo' && form.papeis.includes('colaborador'));
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => togglePapel(p.id)}
-                      className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                        marcado
-                          ? p.wpp
-                            ? 'bg-[#113025] border-[#10B981] text-white'
-                            : 'bg-[#1F1610] border-[#F59E0B] text-white'
-                          : 'bg-[#071712] border-white/10 text-slate-400'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between text-xs font-bold">
-                        <span>{p.label}</span>
-                      </div>
-                      <div className="text-[10px] text-slate-400 mt-0.5">{p.desc}</div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="sm:col-span-2">

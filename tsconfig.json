@@ -19,6 +19,9 @@
     "paths": {
       "@/*": [
         "./*"
+      ],
+      "@shared/events": [
+        "./packages/shared-events/src/index.ts"
       ]
     },
     "allowImportingTsExtensions": true,
