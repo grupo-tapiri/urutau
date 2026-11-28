@@ -240,7 +240,7 @@ async function runPgDumpToGzipFile(databaseUrl: string, targetGzPath: string): P
     stderrData += String(chunk);
   });
 
-  const gzip = zlib.createGzip({ level: 9 });
+  const gzip = zlib.createGzip({ level: 4 });
   const fileOut = fs.createWriteStream(targetGzPath, { mode: 0o600 });
 
   const exitPromise = new Promise<number>((resolve, reject) => {

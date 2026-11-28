@@ -47,6 +47,13 @@ export class EmbeddedWhatsAppService {
   private onStatusChangeCallback: ((state: EmbeddedWhatsAppState) => void) | null = null;
   private reconnectTimeout: NodeJS.Timeout | null = null;
   private isExplicitDisconnect: boolean = false;
+  private isConnecting: boolean = false;
+  private reconnectAttempts: number = 0;
+  private qrAttempts: number = 0;
+  private cachedBaileysVersion: { version: [number, number, number]; fetchedAt: number } | null = null;
+  private static readonly MAX_RECONNECT_ATTEMPTS = 5;
+  private static readonly MAX_QR_ATTEMPTS = 3;
+  private static readonly VERSION_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
   constructor() {
     this.qrCodeRaw = null;
@@ -56,6 +63,20 @@ export class EmbeddedWhatsAppService {
   private garantirDiretorioAuth(): void {
     if (!fs.existsSync(AUTH_DIR)) {
       fs.mkdirSync(AUTH_DIR, { recursive: true });
+    }
+  }
+
+  private cleanupSocket(): void {
+    if (!this.socket) return;
+    try {
+      this.socket.ev.removeAllListeners('creds.update');
+      this.socket.ev.removeAllListeners('connection.update');
+      this.socket.ev.removeAllListeners('messages.upsert');
+      this.socket.end(undefined);
+    } catch {
+      // ignore cleanup errors
+    } finally {
+      this.socket = null;
     }
   }
 
@@ -90,13 +111,27 @@ export class EmbeddedWhatsAppService {
     }
   }
 
-  public async iniciarConexao(telefonePareamento?: string): Promise<EmbeddedWhatsAppState> {
+  public async iniciarConexao(
+    telefonePareamento?: string,
+    isAutoReconnect = false
+  ): Promise<EmbeddedWhatsAppState> {
+    if (this.isConnecting) {
+      return this.getState();
+    }
+
     if (this.reconnectTimeout) {
       clearTimeout(this.reconnectTimeout);
       this.reconnectTimeout = null;
     }
 
+    if (!isAutoReconnect) {
+      this.reconnectAttempts = 0;
+      this.qrAttempts = 0;
+    }
+
+    this.isConnecting = true;
     this.isExplicitDisconnect = false;
+    this.cleanupSocket();
     this.garantirDiretorioAuth();
     this.status = 'iniciando';
     this.ultimoErro = null;
@@ -115,13 +150,25 @@ export class EmbeddedWhatsAppService {
       const pino = pinoModule.default;
 
       const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
-      const { version } = await fetchLatestBaileysVersion().catch(() => ({
-        version: [2, 3000, 1015901307] as [number, number, number]
-      }));
+
+      let version: [number, number, number] = [2, 3000, 1015901307];
+      const nowMs = Date.now();
+      if (
+        this.cachedBaileysVersion &&
+        nowMs - this.cachedBaileysVersion.fetchedAt < EmbeddedWhatsAppService.VERSION_CACHE_TTL_MS
+      ) {
+        version = this.cachedBaileysVersion.version;
+      } else {
+        const fetched = await fetchLatestBaileysVersion().catch(() => ({
+          version: [2, 3000, 1015901307] as [number, number, number]
+        }));
+        version = fetched.version;
+        this.cachedBaileysVersion = { version, fetchedAt: nowMs };
+      }
 
       const logger = pino({ level: 'silent' });
 
-      this.socket = makeWASocket({
+      const sock = makeWASocket({
         version,
         auth: state,
         logger,
@@ -129,16 +176,30 @@ export class EmbeddedWhatsAppService {
         browser: Browsers.appropriate('Urutau ERP'),
         syncFullHistory: false,
         connectTimeoutMs: 60000,
-        keepAliveIntervalMs: 25000,
+        keepAliveIntervalMs: 30000,
         generateHighQualityLinkPreview: false
       });
+      this.socket = sock;
 
-      this.socket.ev.on('creds.update', saveCreds);
+      sock.ev.on('creds.update', saveCreds);
 
-      this.socket.ev.on('connection.update', async (update) => {
+      sock.ev.on('connection.update', async (update) => {
+        if (this.socket !== sock) return;
         const { connection, lastDisconnect, qr } = update;
 
         if (qr) {
+          this.qrAttempts += 1;
+          if (this.qrAttempts > EmbeddedWhatsAppService.MAX_QR_ATTEMPTS) {
+            this.isExplicitDisconnect = true;
+            this.cleanupSocket();
+            this.status = 'desconectado';
+            this.qrCodeRaw = null;
+            this.qrCodeDataUrl = null;
+            this.ultimoErro = 'QR Code expirado. Clique novamente para gerar um novo QR Code.';
+            this.emitState();
+            return;
+          }
+
           this.qrCodeRaw = qr;
           try {
             this.qrCodeDataUrl = await QRCode.toDataURL(qr, {
@@ -154,51 +215,61 @@ export class EmbeddedWhatsAppService {
         }
 
         if (connection === 'open') {
+          this.reconnectAttempts = 0;
+          this.qrAttempts = 0;
           this.status = 'conectado';
           this.qrCodeRaw = null;
           this.qrCodeDataUrl = null;
           this.pairingCode = null;
           this.ultimoErro = null;
 
-          const userJid = this.socket?.user?.id || '';
+          const userJid = sock.user?.id || '';
           this.connectedPhone = userJid.split(':')[0] || userJid.split('@')[0] || null;
-          this.connectedName = this.socket?.user?.name || 'Urutau Bot';
+          this.connectedName = sock.user?.name || 'Urutau Bot';
           this.emitState();
         }
 
         if (connection === 'close') {
           const statusCode = (lastDisconnect?.error as any)?.output?.statusCode;
+          const isUnregisteredTimeout = !state.creds.registered && statusCode === DisconnectReason.timedOut;
           const shouldReconnect =
             !this.isExplicitDisconnect &&
-            statusCode !== DisconnectReason.loggedOut;
+            !isUnregisteredTimeout &&
+            statusCode !== DisconnectReason.loggedOut &&
+            this.reconnectAttempts < EmbeddedWhatsAppService.MAX_RECONNECT_ATTEMPTS;
 
           this.qrCodeRaw = null;
           this.qrCodeDataUrl = null;
           this.pairingCode = null;
+          this.cleanupSocket();
 
           if (statusCode === DisconnectReason.loggedOut) {
             this.status = 'desconectado';
             this.connectedPhone = null;
             this.connectedName = null;
-            this.socket = null;
             this.limparCredenciais();
             this.emitState();
           } else if (shouldReconnect) {
+            this.reconnectAttempts += 1;
+            const backoffMs = Math.min(60000, 5000 * Math.pow(2, this.reconnectAttempts - 1));
             this.status = 'reconectando';
             this.emitState();
             this.reconnectTimeout = setTimeout(() => {
-              this.iniciarConexao();
-            }, 5000);
+              void this.iniciarConexao(undefined, true);
+            }, backoffMs);
+            this.reconnectTimeout.unref?.();
           } else {
             this.status = 'desconectado';
-            this.socket = null;
+            if (this.reconnectAttempts >= EmbeddedWhatsAppService.MAX_RECONNECT_ATTEMPTS) {
+              this.ultimoErro = 'Limite de reconexões atingido. Reconecte manualmente quando desejar.';
+            }
             this.emitState();
           }
         }
       });
 
-      this.socket.ev.on('messages.upsert', async (m) => {
-        if (m.type !== 'notify') return;
+      sock.ev.on('messages.upsert', async (m) => {
+        if (this.socket !== sock || m.type !== 'notify') return;
         for (const msg of m.messages) {
           if (msg.key.fromMe) continue;
           const remoteJid = msg.key.remoteJid;
@@ -227,14 +298,14 @@ export class EmbeddedWhatsAppService {
                 horario
               });
 
-              if (resposta && typeof resposta === 'string' && this.socket) {
+              if (resposta && typeof resposta === 'string' && this.socket === sock) {
                 const isStaging =
                   String(process.env.APP_ENV || '').trim().toLowerCase() === 'staging' ||
                   String(process.env.NODE_ENV || '').trim().toLowerCase() === 'staging';
                 if (isStaging) {
                   console.log('[STAGING SANDBOX] Disparo externo bloqueado com segurança');
                 } else {
-                  await this.socket.sendMessage(remoteJid, { text: resposta });
+                  await sock.sendMessage(remoteJid, { text: resposta });
                 }
               }
             } catch (handlerErr: any) {
@@ -249,8 +320,8 @@ export class EmbeddedWhatsAppService {
         if (cleanTel.length >= 10) {
           setTimeout(async () => {
             try {
-              if (this.socket && !this.socket.authState.creds.registered) {
-                const code = await this.socket.requestPairingCode(cleanTel);
+              if (this.socket === sock && !sock.authState.creds.registered) {
+                const code = await sock.requestPairingCode(cleanTel);
                 this.pairingCode = code;
                 this.emitState();
               }
@@ -264,10 +335,13 @@ export class EmbeddedWhatsAppService {
 
       return this.getState();
     } catch (err: any) {
+      this.cleanupSocket();
       this.status = 'erro';
       this.ultimoErro = err?.message || 'Falha ao inicializar socket Baileys';
       this.emitState();
       return this.getState();
+    } finally {
+      this.isConnecting = false;
     }
   }
 

@@ -17,7 +17,7 @@ export interface BackupWorkerStatus {
 let activeWorker: Worker | null = null;
 const workerStatus: BackupWorkerStatus = {
   active: false,
-  schedule: String(process.env.BACKUP_CRON_SCHEDULE || '*/15 * * * *'),
+  schedule: String(process.env.BACKUP_CRON_SCHEDULE || '0 * * * *'),
   startedAtUtc: null,
   lastRunAtUtc: null,
   lastReport: null,
@@ -31,12 +31,17 @@ export function startPostgresBackupWorkerThread(): Worker | null {
   if (String(process.env.ENABLE_HOURLY_PG_BACKUP || 'true').trim().toLowerCase() === 'false') {
     return null;
   }
+  const hasDatabaseUrl = Boolean(String(process.env.DATABASE_URL || '').trim());
+  const hasDriveFolder = Boolean(String(process.env.GOOGLE_DRIVE_BACKUP_FOLDER_ID || '').trim());
+  if (!hasDatabaseUrl || !hasDriveFolder) {
+    return null;
+  }
   if (activeWorker) {
     return activeWorker;
   }
 
   const workerScriptPath = path.resolve(__dirname, '../workers/postgresBackupWorker.ts');
-  const schedule = String(process.env.BACKUP_CRON_SCHEDULE || '*/15 * * * *').trim();
+  const schedule = String(process.env.BACKUP_CRON_SCHEDULE || '0 * * * *').trim();
 
   try {
     const worker = new Worker(workerScriptPath, {

@@ -2573,6 +2573,15 @@ export default function App() {
       'bot_interno.atualizado'
     ];
 
+    let sseRefreshDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleSseRefresh = () => {
+      if (sseRefreshDebounceTimer) return;
+      sseRefreshDebounceTimer = setTimeout(() => {
+        sseRefreshDebounceTimer = null;
+        fetchAllDataRef.current();
+      }, 600);
+    };
+
     tiposMonitorados.forEach((evtName) => {
       es.addEventListener(evtName, (ev: MessageEvent) => {
         try {
@@ -2597,7 +2606,7 @@ export default function App() {
               }
               setEstadoFechamentoLocal(null);
               setOutroPcCienteContinuar(false);
-              fetchAllDataRef.current();
+              scheduleSseRefresh();
             }
             return;
           }
@@ -2613,7 +2622,7 @@ export default function App() {
           if (evtName !== 'sse.conectado' && evtName !== 'telemetria.registrada') {
             setSsePulseActive(true);
             setTimeout(() => setSsePulseActive(false), 850);
-            fetchAllDataRef.current();
+            scheduleSseRefresh();
           }
         } catch {}
       });
@@ -2632,6 +2641,7 @@ export default function App() {
       .catch(() => {});
 
     return () => {
+      if (sseRefreshDebounceTimer) clearTimeout(sseRefreshDebounceTimer);
       es.close();
     };
   }, [selectedEmpresaId, currentUser?.id, meuPcId, sseApiBase, isUserAuthenticated, isSessionLocked]);

@@ -2,8 +2,12 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
+import { promisify } from 'util';
 import { fileURLToPath } from 'url';
 import { Express, Request, Response } from 'express';
+
+const gzipAsync = promisify(zlib.gzip);
+const MAX_LOCAL_TENANT_BACKUPS = Math.max(4, Number(process.env.MAX_LOCAL_TENANT_BACKUPS || 24));
 import { getPostgresEngine } from '../db/postgresEngine.ts';
 import {
   isGoogleDriveServiceAccountConfigured,
@@ -223,8 +227,22 @@ export async function exportTenantLogicalBackup(
     throw new Error('Caminho de destino fora do diretorio autorizado de backups.');
   }
 
-  const compressed = zlib.gzipSync(Buffer.from(JSON.stringify(payload), 'utf8'), { level: 9 });
-  fs.writeFileSync(filePath, compressed, { mode: 0o600 });
+  const compressed = await gzipAsync(Buffer.from(JSON.stringify(payload), 'utf8'), { level: 4 });
+  await fs.promises.writeFile(filePath, compressed, { mode: 0o600 });
+
+  // Retencao local: evita crescimento infinito do disco da VPS
+  try {
+    const prefix = `urutau-tenant-${companyId}-`;
+    const localFiles = (await fs.promises.readdir(outDir))
+      .filter((f) => f.startsWith(prefix) && f.endsWith('.json.gz'))
+      .sort();
+    if (localFiles.length > MAX_LOCAL_TENANT_BACKUPS) {
+      const toRemove = localFiles.slice(0, localFiles.length - MAX_LOCAL_TENANT_BACKUPS);
+      for (const oldFile of toRemove) {
+        await fs.promises.rm(path.join(outDir, oldFile), { force: true }).catch(() => {});
+      }
+    }
+  } catch {}
 
   let driveFileId: string | null = null;
   const folderId = String(

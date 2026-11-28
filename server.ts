@@ -1067,11 +1067,18 @@ function limparCamposOperacionaisParaDisco(snapshot: any, zeroIds: Set<number>) 
   };
 }
 
-function saveDbToDisk() {
+let saveDbDebounceTimer: NodeJS.Timeout | null = null;
+let saveDbPending = false;
+let saveDbWriting = false;
+
+function writeDbSnapshotSync() {
   try {
     const zeroIds = getEmpresasZeroGuardaSet();
     const payloadDisco = zeroIds.size > 0 ? limparCamposOperacionaisParaDisco(db, zeroIds) : db;
-    const serialized = JSON.stringify(payloadDisco, null, 2);
+    const serialized =
+      process.env.NODE_ENV === 'production'
+        ? JSON.stringify(payloadDisco)
+        : JSON.stringify(payloadDisco, null, 2);
     const targets =
       DB_DATA_VOLUME_PATH !== DB_FILE_PATH
         ? [DB_FILE_PATH, DB_DATA_VOLUME_PATH]
@@ -1093,6 +1100,63 @@ function saveDbToDisk() {
   } catch (e) {
     console.error('Erro ao salvar estado do Urutau ERP:', e);
   }
+}
+
+async function flushDbSnapshotAsync() {
+  if (saveDbWriting || !saveDbPending) return;
+  saveDbWriting = true;
+  saveDbPending = false;
+  try {
+    const zeroIds = getEmpresasZeroGuardaSet();
+    const payloadDisco = zeroIds.size > 0 ? limparCamposOperacionaisParaDisco(db, zeroIds) : db;
+    const serialized = JSON.stringify(payloadDisco);
+    const targets =
+      DB_DATA_VOLUME_PATH !== DB_FILE_PATH
+        ? [DB_FILE_PATH, DB_DATA_VOLUME_PATH]
+        : [DB_FILE_PATH];
+    for (const targetFile of targets) {
+      try {
+        await fs.promises.mkdir(path.dirname(targetFile), { recursive: true });
+        const tmpPath = `${targetFile}.tmp`;
+        const bakPath = `${targetFile}.bak`;
+        await fs.promises.writeFile(tmpPath, serialized, { encoding: 'utf8', mode: 0o600 });
+        try {
+          await fs.promises.copyFile(targetFile, bakPath);
+        } catch {}
+        await fs.promises.rename(tmpPath, targetFile);
+      } catch {}
+    }
+  } catch (e) {
+    console.error('Erro ao salvar estado do Urutau ERP (async):', e);
+  } finally {
+    saveDbWriting = false;
+    if (saveDbPending) {
+      saveDbDebounceTimer = setTimeout(() => {
+        saveDbDebounceTimer = null;
+        void flushDbSnapshotAsync();
+      }, 1500);
+      saveDbDebounceTimer.unref?.();
+    }
+  }
+}
+
+function saveDbToDisk(forceImmediate = false) {
+  if (forceImmediate || process.env.NODE_ENV === 'test') {
+    if (saveDbDebounceTimer) {
+      clearTimeout(saveDbDebounceTimer);
+      saveDbDebounceTimer = null;
+    }
+    saveDbPending = false;
+    writeDbSnapshotSync();
+    return;
+  }
+  saveDbPending = true;
+  if (saveDbDebounceTimer || saveDbWriting) return;
+  saveDbDebounceTimer = setTimeout(() => {
+    saveDbDebounceTimer = null;
+    void flushDbSnapshotAsync();
+  }, 1200);
+  saveDbDebounceTimer.unref?.();
 }
 
 function normalizarEmpresasEUnidadesBanco() {
@@ -2566,7 +2630,7 @@ async function processarFilaOutboxWorker() {
   }
   saveDbToDisk();
 }
-setInterval(processarFilaOutboxWorker, 4000).unref?.();
+setInterval(processarFilaOutboxWorker, 15000).unref?.();
 
 async function gerarBackupHorarioCriptografado(origem = 'CRON_HORARIO') {
   if (!db) return null;
@@ -12935,9 +12999,13 @@ async function startServer() {
 
   currentBootStage = 'http_listen';
 
+  let lastEmittedWppStatus = '';
   embeddedWhatsApp.setStatusChangeCallback((state) => {
     sseBroker.emit('whatsapp.status_atualizado', state);
-    sseBroker.emit('bot_interno.atualizado', state);
+    const statusChanged = state.status !== lastEmittedWppStatus;
+    lastEmittedWppStatus = state.status;
+    if (!statusChanged) return;
+
     if (db && Array.isArray(db.empresas) && db.empresas.length > 0) {
       if (state.status === 'conectado') {
         db.empresas[0].bot_interno_status = 'Conectado';
@@ -12945,11 +13013,14 @@ async function startServer() {
         if (state.connectedPhone) {
           db.empresas[0].bot_interno_numero = state.connectedPhone;
         }
+        sseBroker.emit('bot_interno.atualizado', state);
+        saveDbToDisk();
       } else if (state.status === 'desconectado') {
         db.empresas[0].bot_interno_status = 'Desconectado';
         db.empresas[0].bot_interno_autenticado_real = false;
+        sseBroker.emit('bot_interno.atualizado', state);
+        saveDbToDisk();
       }
-      saveDbToDisk();
     }
   });
 
@@ -13110,6 +13181,9 @@ async function startServer() {
 
     httpServer.close(async () => {
       try {
+        if (saveDbPending) {
+          saveDbToDisk(true);
+        }
         await getPostgresEngine().close();
         logBootInfo('shutdown', 'Servidor HTTP e pool PostgreSQL encerrados com sucesso.');
         clearTimeout(forceExitTimer);
