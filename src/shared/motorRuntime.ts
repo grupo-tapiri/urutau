@@ -4,7 +4,6 @@ export type UrutauMotorName =
   | 'caixa'
   | 'pdv'
   | 'rh-cargos'
-  | 'whatsapp-ia'
   | 'governanca'
   | string;
 
@@ -33,7 +32,6 @@ const KNOWN_MOTORS: UrutauMotorName[] = [
   'caixa',
   'pdv',
   'rh-cargos',
-  'whatsapp-ia',
   'governanca'
 ];
 
