@@ -1,0 +1,65 @@
+services:
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-urutau}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-troque_esta_senha_segura}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 384M
+
+  pdv-service:
+    build:
+      context: .
+      dockerfile: services/pdv-service/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PDV_PORT: 4001
+      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:-troque_esta_senha_segura}@rabbitmq:5672
+    volumes:
+      - pdv_data:/app/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+
+  estoque-service:
+    build:
+      context: .
+      dockerfile: services/estoque-service/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      ESTOQUE_PORT: 4002
+      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:-troque_esta_senha_segura}@rabbitmq:5672
+    volumes:
+      - estoque_data:/app/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+
+volumes:
+  pdv_data:
+  estoque_data:

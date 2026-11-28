@@ -8,3 +8,6 @@ uploads
 *.log
 .env
 .env.local
+public/assets/aistudio
+.urutau_instance_keys.json
+

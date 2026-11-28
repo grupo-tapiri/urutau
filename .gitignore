@@ -17,3 +17,10 @@ data/
 .gmp_cache/
 uploads/
 /uploads
+backups/
+/backups
+public/assets/aistudio/
+.aistudio/
+.urutau_instance_keys.json
+*.tmp
+
