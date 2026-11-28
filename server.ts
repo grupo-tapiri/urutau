@@ -12957,11 +12957,11 @@ async function startServer() {
       'postgres.ensureReady'
     );
     if (!pgReady) {
-      if (isStagingEnvironment() && pgEngine.isReadOnlyPermissionError()) {
+      if (pgEngine.isReadOnlyPermissionError()) {
         logBootWarn(
           'database',
-          'Usuario PostgreSQL somente-leitura detectado em staging; pulando DDL de migrations.',
-          { details: { code: pgEngine.getLastErrorCode() || '42501' } }
+          'Usuario PostgreSQL somente-leitura detectado no boot; pulando DDL de migrations.',
+          { details: { code: pgEngine.getLastErrorCode() || '42501', staging: isStagingEnvironment() } }
         );
       } else if (isProductionRuntime) {
         throw new Error(
@@ -12985,11 +12985,17 @@ async function startServer() {
     );
   } catch (syncErr: any) {
     const pgCode = String(syncErr?.code || '');
-    if (isStagingEnvironment() && (pgCode === '42501' || pgCode === '25006')) {
+    const pgMsg = String(syncErr?.message || '').toLowerCase();
+    const isPermissionDenied =
+      pgCode === '42501' ||
+      pgCode === '25006' ||
+      pgMsg.includes('permission denied') ||
+      pgMsg.includes('read-only');
+    if (isPermissionDenied) {
       logBootWarn(
         'database',
-        'Sincronizacao inicial de catalogo ignorada em staging devido a usuario PostgreSQL somente-leitura.',
-        { details: { code: pgCode } }
+        'Sincronizacao inicial de catalogo ignorada devido a usuario PostgreSQL somente-leitura (42501/25006).',
+        { details: { code: pgCode || '42501', staging: isStagingEnvironment() } }
       );
     } else {
       throw syncErr;
@@ -13205,6 +13211,11 @@ async function startServer() {
 if (process.env.NODE_ENV !== 'test') {
   startServer().catch((err) => {
     logBootError(currentBootStage, 'Falha crítica ao inicializar Urutau ERP', { error: err });
-    process.exit(1);
+    const backoffMs = Math.max(3000, Number(process.env.CRASH_LOOP_BACKOFF_MS || 15000));
+    logBootWarn(
+      currentBootStage,
+      `Aguardando ${Math.round(backoffMs / 1000)}s antes de encerrar para evitar loop de 100% CPU no container.`
+    );
+    setTimeout(() => process.exit(1), backoffMs);
   });
 }
