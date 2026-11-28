@@ -1319,8 +1319,12 @@ function normalizarEmpresasEUnidadesBanco() {
   }
 
   if (Array.isArray(db.usuarios)) {
-    const idsEmpresasAtivas = db.empresas
-      .filter((e) => !e.arquivado_legal)
+    const idsEmpresasDoRichard = db.empresas
+      .filter((e) => {
+        if (e.arquivado_legal) return false;
+        const emailCtrl = String(e.lgpd_custodia_config?.controlador_email || '').trim().toLowerCase();
+        return emailCtrl === 'pessoal@richarddumont.com.br';
+      })
       .map((e) => Number(e.id));
     const hasRichard = db.usuarios.some(
       (u) => String(u.nome || '').trim().toLowerCase() === 'richard'
@@ -1336,7 +1340,7 @@ function normalizarEmpresasEUnidadesBanco() {
         tipo: 'Gestor da Empresa',
         cargo: 'Empresário / Proprietário',
         foto: '',
-        empresas_ids: idsEmpresasAtivas.length > 0 ? idsEmpresasAtivas : [1],
+        empresas_ids: idsEmpresasDoRichard,
         escala_fixa_json: '[1,2,3,4,5,6,0]',
         senha_argon2id: '$argon2id$v=19$m=65536,t=3,p=4$331546614d972bae88e8d1262e43cd50$dfae1c9d152d909530a32177ed1f0dc2a7daeabc707a2ac4251fc73fd1799b956b36a68c3d2e51b8ae41633eb557b7be784119ca4cdaf09ef30b87b02427c43c',
         permissoes_json: {
@@ -1368,6 +1372,11 @@ function normalizarEmpresasEUnidadesBanco() {
         criado_em: new Date().toISOString()
       });
     }
+
+    const jaMigrouRichardEmpresas = (db.erp_configs || []).some(
+      (c: any) => c.chave === 'migracao_isolamento_empresas_richard_v1'
+    );
+
     for (const u of db.usuarios) {
       const nomeLower = String(u.nome || '').trim().toLowerCase();
       if (Number(u.id) === 1 || nomeLower === 'admin master') {
@@ -1389,8 +1398,9 @@ function normalizarEmpresasEUnidadesBanco() {
         }
         if (nomeLower === 'richard') {
           u.arquivado_legal = false;
-          const atuais = Array.isArray(u.empresas_ids) ? u.empresas_ids.map(Number) : [];
-          u.empresas_ids = Array.from(new Set([...atuais, ...idsEmpresasAtivas]));
+          if (!jaMigrouRichardEmpresas) {
+            u.empresas_ids = idsEmpresasDoRichard;
+          }
           if (!u.permissoes_json) u.permissoes_json = {};
           u.permissoes_json.gerenciar_subordinados = true;
           u.permissoes_json.mudar_aparencia = true;
@@ -1407,6 +1417,22 @@ function normalizarEmpresasEUnidadesBanco() {
           u.permissoes_json.modulos.pdv = { ver: true, editar: true };
         }
       }
+    }
+
+    if (!jaMigrouRichardEmpresas) {
+      if (Array.isArray(db.cadastros_pessoas)) {
+        for (const c of db.cadastros_pessoas) {
+          if (String(c.nome || '').trim().toLowerCase() === 'richard') {
+            c.empresa_id = idsEmpresasDoRichard[0] || 0;
+          }
+        }
+      }
+      if (!Array.isArray(db.erp_configs)) db.erp_configs = [];
+      db.erp_configs.push({
+        chave: 'migracao_isolamento_empresas_richard_v1',
+        valor_json: { aplicado: true, empresas_ids: idsEmpresasDoRichard },
+        atualizado_em: new Date().toISOString()
+      });
     }
 
     const richardUser = db.usuarios.find(
@@ -3351,56 +3377,6 @@ app.get('/api/v50/auth/setup-status', (_req: Request, res: Response) => {
   });
 });
 
-app.get('/api/v31/quadro-branco', (req: Request, res: Response) => {
-  try {
-    const usuarioKey = String(req.query.usuario_key || req.query.usuario_id || '1')
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9_-]/g, '_');
-    const chave = `quadro_branco_pessoal_${usuarioKey}`;
-    const cfg = (db.erp_configs || []).find((c) => c.chave === chave);
-    return res.json({
-      ok: true,
-      chave,
-      dados: cfg?.valor_json || null,
-      atualizado_em: cfg?.atualizado_em || null
-    });
-  } catch (e: any) {
-    return res.status(500).json({ ok: false, erro: e.message });
-  }
-});
-
-app.post('/api/v31/quadro-branco', (req: Request, res: Response) => {
-  try {
-    const { usuario_key, usuario_id, dados } = req.body || {};
-    const rawKey = String(usuario_key || usuario_id || '1')
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9_-]/g, '_');
-    const chave = `quadro_branco_pessoal_${rawKey}`;
-    const agora = new Date().toISOString();
-    const idx = (db.erp_configs || []).findIndex((c) => c.chave === chave);
-    const registro = {
-      chave,
-      valor_json: dados || {},
-      atualizado_em: agora
-    };
-    if (idx >= 0) {
-      db.erp_configs[idx] = registro;
-    } else {
-      db.erp_configs.push(registro);
-    }
-    saveDbToDisk();
-    return res.json({
-      ok: true,
-      chave,
-      atualizado_em: agora
-    });
-  } catch (e: any) {
-    return res.status(500).json({ ok: false, erro: e.message });
-  }
-});
-
 interface WahaConfig {
   baseUrl: string;
   apiKey: string;
@@ -4525,7 +4501,6 @@ app.post('/api/erp/onboarding-empresario', async (req: Request, res: Response) =
             escopo_colaboradores: 'subordinados',
             modulos: {
               aprovacoes: { ver: true, editar: true },
-              quadro_branco: { ver: true, editar: true },
               rateio: { ver: true, editar: true },
               escalas: { ver: true, editar: true },
               agenda: { ver: true, editar: true },
@@ -4843,17 +4818,26 @@ app.get('/api/erp/dados-completos', async (req: Request, res: Response) => {
 
     const escopoEmpresasPermitidas =
       sessao && !isSuper && Array.isArray(sessao.emps) && sessao.emps.length > 0
-        ? new Set<number>(sessao.emps.map(Number))
+        ? new Set<number>(sessao.emps.map(Number).filter((n: number) => n > 0))
         : null;
 
-    const cacheKey = `erp:dados_completos:u_${sessao?.uid || 0}:emp_${reqEmpId}:s_${isSuper ? 1 : 0}:nr_${podeDecifrarNr01 ? 1 : 0}`;
+    const activeEmpId =
+      !isSuper && escopoEmpresasPermitidas
+        ? reqEmpId > 0 && escopoEmpresasPermitidas.has(reqEmpId)
+          ? reqEmpId
+          : Number(sessao.emp || Array.from(escopoEmpresasPermitidas)[0] || 0)
+        : reqEmpId;
+
+    const cacheKey = `erp:dados_completos:u_${sessao?.uid || 0}:emp_${activeEmpId}:s_${isSuper ? 1 : 0}:nr_${podeDecifrarNr01 ? 1 : 0}`;
     const cached = await cacheERP.get(cacheKey);
     if (cached) return res.json(cached);
 
     const pertenceAoEscopoTenant = (item: any): boolean => {
-      if (!escopoEmpresasPermitidas) return true;
+      if (isSuper) return true;
+      if (!escopoEmpresasPermitidas) return false;
       const itemEmpId = Number(item?.empresa_id ?? item?.id_empresa ?? item?.unidade_id ?? 0);
       if (!itemEmpId) return true;
+      if (activeEmpId > 0) return itemEmpId === activeEmpId;
       return escopoEmpresasPermitidas.has(itemEmpId);
     };
 
@@ -4861,10 +4845,20 @@ app.get('/api/erp/dados-completos', async (req: Request, res: Response) => {
     const usuariosSeguros = db.usuarios
       .filter((u) => !u.arquivado_legal)
       .filter((u) => {
-        if (!escopoEmpresasPermitidas) return true;
+        if (isSuper) return true;
         if (Number(u.id) === Number(sessao?.uid)) return true;
-        const uEmps = Array.isArray(u.empresas_ids) ? u.empresas_ids.map(Number) : [];
-        return uEmps.length === 0 || uEmps.some((id: number) => escopoEmpresasPermitidas.has(id));
+        const isTargetSuper =
+          Number(u.id) === 1 ||
+          String(u.tipo || '').toLowerCase().trim() === 'super admin' ||
+          String(u.nome || '').toLowerCase().trim() === 'admin master';
+        if (isTargetSuper) return false;
+        if (!escopoEmpresasPermitidas) return false;
+        const uEmps = Array.isArray(u.empresas_ids)
+          ? u.empresas_ids.map(Number).filter((n: number) => n > 0)
+          : [];
+        if (uEmps.length === 0) return false;
+        if (activeEmpId > 0) return uEmps.includes(activeEmpId);
+        return uEmps.some((id: number) => escopoEmpresasPermitidas.has(id));
       })
       .map((u) => {
         try {
@@ -4876,6 +4870,7 @@ app.get('/api/erp/dados-completos', async (req: Request, res: Response) => {
         delete copia.senha_argon2id;
         return copia;
       });
+    const usuariosPermitidosIds = new Set<number>(usuariosSeguros.map((u) => Number(u.id)));
 
     const rhDecifrado = db.erp_rh_nr01
       .filter((r) => !r.arquivado_legal && pertenceAoEscopoTenant(r))
@@ -4924,7 +4919,9 @@ app.get('/api/erp/dados-completos', async (req: Request, res: Response) => {
       });
 
     const payload = {
-      empresas: empresasFiltradas.length > 0 ? empresasFiltradas : (db.empresas || []).filter((x) => !x.arquivado_legal),
+      empresas: isSuper
+        ? (db.empresas || []).filter((x) => !x.arquivado_legal)
+        : empresasFiltradas,
       freelancers: (db.freelancers || []).filter((x) => !x.arquivado_legal),
       matches_contratacoes: (db.matches_contratacoes || []).filter((x) => !x.arquivado_legal && pertenceAoEscopoTenant(x)),
       unidades: db.unidades.filter((x) => !x.arquivado_legal && pertenceAoEscopoTenant(x)),
@@ -5070,7 +5067,15 @@ app.get('/api/erp/dados-completos', async (req: Request, res: Response) => {
       filaAprovacoes: db.fila_aprovacoes_pendentes.filter(pertenceAoEscopoTenant),
       instanciasChat: db.instancias_chat.filter(pertenceAoEscopoTenant),
       mensagensChat: db.mensagens_chat.filter(pertenceAoEscopoTenant),
-      cadastrosPessoas: (db.cadastros_pessoas || []).filter((x) => !x.arquivado_legal && pertenceAoEscopoTenant(x)),
+      cadastrosPessoas: (db.cadastros_pessoas || []).filter((x) => {
+        if (x.arquivado_legal) return false;
+        if (isSuper) return true;
+        if (x.usuario_sistema_id && !usuariosPermitidosIds.has(Number(x.usuario_sistema_id))) {
+          return false;
+        }
+        if (String(x.nome || '').trim().toLowerCase() === 'admin master') return false;
+        return pertenceAoEscopoTenant(x);
+      }),
       registrosArquivados: (() => {
         const listaArq: any[] = [];
         const addArq = (
@@ -5205,6 +5210,23 @@ app.get('/api/erp/dados-completos', async (req: Request, res: Response) => {
 
 app.get('/api/erp/busca-fts', (req: Request, res: Response) => {
   try {
+    const sessao = extrairSessaoRequisicao(req);
+    if (!sessao) {
+      return res.status(401).json({ ok: false, erro: 'Sessao autenticada obrigatoria.' });
+    }
+    const isSuper = Boolean(sessao.super);
+    const escopoEmps =
+      !isSuper && Array.isArray(sessao.emps) && sessao.emps.length > 0
+        ? new Set<number>(sessao.emps.map(Number).filter((n: number) => n > 0))
+        : null;
+    const reqEmpId = Number(req.query.empresa_id || req.headers['x-empresa-id'] || sessao.emp || 0);
+    const activeEmpId =
+      !isSuper && escopoEmps
+        ? reqEmpId > 0 && escopoEmps.has(reqEmpId)
+          ? reqEmpId
+          : Number(sessao.emp || Array.from(escopoEmps)[0] || 0)
+        : reqEmpId;
+
     const q = String(req.query.q || '')
       .trim()
       .toLowerCase()
@@ -5222,7 +5244,14 @@ app.get('/api/erp/busca-fts', (req: Request, res: Response) => {
     const termos = q.split(/\s+/).filter(Boolean);
 
     const estoque = db.erp_estoque
-      .filter((e) => !e.arquivado_legal)
+      .filter((e: any) => !e.arquivado_legal)
+      .filter((e: any) => {
+        if (isSuper) return true;
+        if (!escopoEmps) return false;
+        const eEmp = Number(e?.empresa_id ?? e?.id_empresa ?? 0);
+        if (!eEmp) return false;
+        return activeEmpId > 0 ? eEmp === activeEmpId : escopoEmps.has(eEmp);
+      })
       .filter((e) => {
         const alvo = norm(`${e.nome} ${e.categoria} ${e.fornecedor}`);
         return termos.every((t) => alvo.includes(t));
@@ -5230,6 +5259,21 @@ app.get('/api/erp/busca-fts', (req: Request, res: Response) => {
 
     const usuarios = db.usuarios
       .filter((u) => !u.arquivado_legal)
+      .filter((u) => {
+        if (isSuper) return true;
+        if (Number(u.id) === Number(sessao.uid)) return true;
+        const isTargetSuper =
+          Number(u.id) === 1 ||
+          String(u.tipo || '').toLowerCase().trim() === 'super admin' ||
+          String(u.nome || '').toLowerCase().trim() === 'admin master';
+        if (isTargetSuper) return false;
+        if (!escopoEmps) return false;
+        const uEmps = Array.isArray(u.empresas_ids)
+          ? u.empresas_ids.map(Number).filter((n: number) => n > 0)
+          : [];
+        if (uEmps.length === 0) return false;
+        return activeEmpId > 0 ? uEmps.includes(activeEmpId) : uEmps.some((id: number) => escopoEmps.has(id));
+      })
       .filter((u) => {
         const alvo = norm(`${u.nome} ${u.cargo} ${u.tipo}`);
         return termos.every((t) => alvo.includes(t));
@@ -5244,6 +5288,45 @@ app.get('/api/erp/busca-fts', (req: Request, res: Response) => {
 
 app.post('/api/acessos/salvar-completo', async (req: Request, res: Response) => {
   try {
+    const sessao = extrairSessaoRequisicao(req);
+    if (!sessao) {
+      return res.status(401).json({
+        ok: false,
+        codigo: 'NAO_AUTENTICADO',
+        erro: 'Sessão autenticada obrigatória para gerenciar colaboradores e permissões.'
+      });
+    }
+
+    const callerUser = db.usuarios.find((u) => Number(u.id) === Number(sessao.uid));
+    const isSuperCaller = Boolean(sessao.super);
+    const callerRoleStr = `${sessao.tipo || ''} ${sessao.cargo || ''} ${callerUser?.tipo || ''} ${callerUser?.cargo || ''}`.toLowerCase();
+    const callerCanManage =
+      isSuperCaller ||
+      Boolean(callerUser?.permissoes_json?.gerenciar_subordinados) ||
+      Boolean(callerUser?.permissoes_json?.modulos?.equipe?.editar) ||
+      Boolean(callerUser?.permissoes_json?.modulos?.permissoes?.editar) ||
+      ['gestor', 'gerente', 'empres', 'propriet', 'admin', 'diretor', 'supervisor', 'coordenador'].some((k) =>
+        callerRoleStr.includes(k)
+      );
+
+    if (!callerCanManage) {
+      return res.status(403).json({
+        ok: false,
+        codigo: 'ACESSO_NEGADO',
+        erro: 'Apenas gestores autorizados podem criar ou alterar colaboradores e permissões.'
+      });
+    }
+
+    const callerEmps = Array.from(
+      new Set(
+        [
+          ...(Array.isArray(sessao.emps) ? sessao.emps.map(Number) : []),
+          ...(Array.isArray(callerUser?.empresas_ids) ? callerUser.empresas_ids.map(Number) : []),
+          Number(sessao.emp || 0)
+        ].filter((n) => Number.isInteger(n) && n > 0)
+      )
+    );
+
     const {
       id,
       nome,
@@ -5265,14 +5348,66 @@ app.post('/api/acessos/salvar-completo', async (req: Request, res: Response) => 
     } = req.body;
     if (!nome) return res.status(400).json({ erro: 'O nome do colaborador é obrigatório.' });
 
+    const targetIdRequested = Number(id || 0);
+    if (!isSuperCaller && targetIdRequested > 0) {
+      const targetExisting = db.usuarios.find((u) => Number(u.id) === targetIdRequested);
+      if (!targetExisting) {
+        return res.status(404).json({ ok: false, erro: 'Colaborador não encontrado.' });
+      }
+      const isTargetSuper =
+        Number(targetExisting.id) === 1 ||
+        String(targetExisting.tipo || '').toLowerCase().trim() === 'super admin' ||
+        String(targetExisting.nome || '').toLowerCase().trim() === 'admin master';
+      if (isTargetSuper) {
+        return res.status(403).json({
+          ok: false,
+          codigo: 'ACESSO_NEGADO',
+          erro: 'A conta Super Admin não pode ser alterada por um gestor de empresa.'
+        });
+      }
+      const targetEmps = Array.isArray(targetExisting.empresas_ids)
+        ? targetExisting.empresas_ids.map(Number).filter((n: number) => n > 0)
+        : [];
+      const sameCompany =
+        Number(targetExisting.id) === Number(sessao.uid) ||
+        targetEmps.some((empId: number) => callerEmps.includes(empId));
+      if (!sameCompany) {
+        return res.status(403).json({
+          ok: false,
+          codigo: 'ISOLAMENTO_TENANT',
+          erro: 'Acesso negado: este colaborador não pertence à sua empresa.'
+        });
+      }
+    }
+
     const escJson = JSON.stringify(Array.isArray(escalaFixa) ? escalaFixa.map(Number) : [1, 2, 3, 4, 5]);
     const senhaInformada = senha || senha_plana;
     const senhaHash = senhaInformada ? await gerarHashArgon2id(String(senhaInformada)) : null;
-    const resolvedEmpresasIds = Array.isArray(empresas_ids)
+    const rawEmpresasIds = Array.isArray(empresas_ids)
       ? empresas_ids.map(Number).filter((n: number) => n > 0)
       : Array.isArray(empresasIds)
       ? empresasIds.map(Number).filter((n: number) => n > 0)
       : undefined;
+    const resolvedEmpresasIds = isSuperCaller
+      ? rawEmpresasIds
+      : rawEmpresasIds !== undefined
+      ? (() => {
+          const scoped = rawEmpresasIds.filter((n: number) => callerEmps.includes(n));
+          return scoped.length > 0 ? scoped : callerEmps.slice(0, 1);
+        })()
+      : targetIdRequested === 0
+      ? callerEmps.slice(0, 1)
+      : undefined;
+    const sanitizedTipo =
+      !isSuperCaller && String(tipo || '').toLowerCase().includes('super admin')
+        ? 'Gestor da Empresa'
+        : tipo;
+    const sanitizedPermissoes =
+      permissoes && typeof permissoes === 'object'
+        ? isSuperCaller
+          ? permissoes
+          : { ...permissoes, total: false }
+        : permissoes;
     const resolvedGestorId =
       gestor_id !== undefined
         ? gestor_id
@@ -5286,7 +5421,7 @@ app.post('/api/acessos/salvar-completo', async (req: Request, res: Response) => 
 
     const result = await executarComOutbox(
       async () => {
-        let targetId = Number(id || 0);
+        let targetId = targetIdRequested;
         let nomeAnteriorColaborador = '';
         if (targetId > 0) {
           const idx = db.usuarios.findIndex((u) => Number(u.id) === targetId);
@@ -5297,7 +5432,7 @@ app.post('/api/acessos/salvar-completo', async (req: Request, res: Response) => 
               ...db.usuarios[idx],
               nome,
               telefone: telefone || '',
-              tipo: ehMaster ? 'Super Admin' : tipo || db.usuarios[idx].tipo || 'Colaborador',
+              tipo: ehMaster ? 'Super Admin' : sanitizedTipo || db.usuarios[idx].tipo || 'Colaborador',
               cargo: cargo || '',
               foto: foto !== undefined ? foto : db.usuarios[idx].foto,
               empresas_ids:
@@ -5310,7 +5445,7 @@ app.post('/api/acessos/salvar-completo', async (req: Request, res: Response) => 
                   : null,
               escala_fixa_json: escJson,
               senha_argon2id: senhaHash || db.usuarios[idx].senha_argon2id,
-              permissoes_json: permissoes || db.usuarios[idx].permissoes_json
+              permissoes_json: sanitizedPermissoes || db.usuarios[idx].permissoes_json
             };
           }
         } else {
@@ -5320,14 +5455,14 @@ app.post('/api/acessos/salvar-completo', async (req: Request, res: Response) => 
             id: targetId,
             nome,
             telefone: telefone || '',
-            tipo: tipo || 'Colaborador',
+            tipo: sanitizedTipo || 'Colaborador',
             cargo: cargo || '',
             foto: foto || '',
             empresas_ids: resolvedEmpresasIds !== undefined ? resolvedEmpresasIds : [],
             gestor_id: resolvedGestorId ?? null,
             escala_fixa_json: escJson,
             senha_argon2id: defaultHash,
-            permissoes_json: permissoes || {},
+            permissoes_json: sanitizedPermissoes || {},
             arquivado_legal: false,
             criado_em: new Date().toISOString()
           });

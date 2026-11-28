@@ -179,8 +179,7 @@ const PUBLIC_API_EXACT_PATHS = new Set<string>([
   '/api/webhooks/pagamentos',
   '/api/system/staging/status',
   '/api/system/staging/reset',
-  '/api/motors/health',
-  '/api/v31/quadro-branco'
+  '/api/motors/health'
 ]);
 
 const PUBLIC_API_PREFIXES = ['/api/storage/signed/'];

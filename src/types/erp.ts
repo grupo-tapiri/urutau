@@ -1,6 +1,5 @@
 export type TabId =
   | 'home'
-  | 'quadro_branco'
   | 'aprovacoes'
   | 'empresas'
   | 'freelancers'
@@ -166,34 +165,33 @@ export const MENU_SYMBOL_COLOR_PALETTE = [
 
 export const DEFAULT_TAB_META: Record<TabId, TabMeta> = {
   home: { id: 'home', label: 'Início', categoriaId: 'salao_atendimento', descricaoCurta: 'Visão geral, indicadores e alertas', iconName: 'LayoutGrid', iconColor: '#10B981' },
-  quadro_branco: { id: 'quadro_branco', label: 'Quadro Branco', categoriaId: 'salao_atendimento', descricaoCurta: 'Lousa pessoal em tela cheia com post-its, pinos e áreas', iconName: 'Layers', iconColor: '#94A3B8' },
   aprovacoes: { id: 'aprovacoes', label: 'Aprovações', categoriaId: 'governanca_sistema', descricaoCurta: 'Fila de quarentena LGPD, vínculos de empresas e delegação de equipe', iconName: 'Shield', iconColor: '#F59E0B' },
   empresas: { id: 'empresas', label: 'Empresas', categoriaId: 'estrutura_qualidade', descricaoCurta: '', iconName: 'Network', iconColor: '#10B981' },
   freelancers: { id: 'freelancers', label: 'Freelancers', categoriaId: 'rh_selecao', descricaoCurta: '', iconName: 'Sparkles', iconColor: '#F59E0B' },
-  cadastros: { id: 'cadastros', label: 'Cadastros', categoriaId: 'rh_selecao', descricaoCurta: 'PF/PJ, Clientes, Fornecedores e Equipe', iconName: 'UserPlus', iconColor: '#8B5CF6' },
-  cargos: { id: 'cargos', label: 'Cargos', categoriaId: 'estrutura_qualidade', descricaoCurta: 'Cadastro de Cargos e Vínculos N:N', iconName: 'BadgeCheck', iconColor: '#F59E0B' },
-  rateio: { id: 'rateio', label: 'Rateio (Área do Financeiro)', categoriaId: 'financeiro_caixa', descricaoCurta: 'Subárea do Financeiro para divisão de comissões', iconName: 'Percent', iconColor: '#F59E0B' },
-  escalas: { id: 'escalas', label: 'Escalas', categoriaId: 'operacao_escalas', descricaoCurta: 'Matriz semanal e turnos da operação', iconName: 'Clock', iconColor: '#38BDF8' },
-  agenda: { id: 'agenda', label: 'Agenda', categoriaId: 'operacao_escalas', descricaoCurta: 'Calendário operacional e tarefas', iconName: 'Calendar', iconColor: '#22C55E' },
-  pdv: { id: 'pdv', label: 'PDV & Comandas', categoriaId: 'salao_atendimento', descricaoCurta: 'Mesas, balcão, delivery, impressão e modo Wi-Fi local', iconName: 'Utensils', iconColor: '#10B981' },
-  reservas: { id: 'reservas', label: 'Reservas', categoriaId: 'operacao_escalas', descricaoCurta: 'Mapa de mesas, reservas e fila', iconName: 'Store', iconColor: '#EC4899' },
-  portais: { id: 'portais', label: 'Portais', categoriaId: 'operacao_escalas', descricaoCurta: 'Sistemas externos integrados', iconName: 'Globe', iconColor: '#06B6D4' },
-  chat: { id: 'chat', label: 'WhatsApp', categoriaId: 'salao_atendimento', descricaoCurta: 'Atendimento e comunidade', iconName: 'MessageSquare', iconColor: '#10B981' },
-  caixa: { id: 'caixa', label: 'Caixa', categoriaId: 'financeiro_caixa', descricaoCurta: 'Financeiro, entradas, saídas, pagamentos de RH e rateio', iconName: 'Wallet', iconColor: '#22C55E' },
-  estoque: { id: 'estoque', label: 'Estoque', categoriaId: 'financeiro_caixa', descricaoCurta: 'Insumos, alertas e reposição', iconName: 'Boxes', iconColor: '#F59E0B' },
+  cadastros: { id: 'cadastros', label: 'Cadastros', categoriaId: 'rh_selecao', descricaoCurta: 'Pessoas, Equipe, Empresas, Unidades, Setores e Cargos', iconName: 'UserPlus', iconColor: '#8B5CF6' },
+  cargos: { id: 'cargos', label: 'Cargos', categoriaId: 'rh_selecao', descricaoCurta: 'Cargos e funções', iconName: 'BadgeCheck', iconColor: '#F59E0B' },
+  rateio: { id: 'rateio', label: 'Rateio', categoriaId: 'financeiro_caixa', descricaoCurta: 'Divisão de comissões', iconName: 'Percent', iconColor: '#F59E0B' },
+  escalas: { id: 'escalas', label: 'Escalas', categoriaId: 'operacao_escalas', descricaoCurta: 'Turnos e exceções', iconName: 'Clock', iconColor: '#38BDF8' },
+  agenda: { id: 'agenda', label: 'Agenda', categoriaId: 'operacao_escalas', descricaoCurta: 'Calendário e tarefas', iconName: 'Calendar', iconColor: '#22C55E' },
+  pdv: { id: 'pdv', label: 'PDV & Comandas', categoriaId: 'salao_atendimento', descricaoCurta: 'Mesas, balcão e delivery', iconName: 'Utensils', iconColor: '#10B981' },
+  reservas: { id: 'reservas', label: 'Reservas', categoriaId: 'operacao_escalas', descricaoCurta: 'Mapa de mesas e fila', iconName: 'Store', iconColor: '#EC4899' },
+  portais: { id: 'portais', label: 'Portais', categoriaId: 'operacao_escalas', descricaoCurta: 'Sistemas externos', iconName: 'Globe', iconColor: '#06B6D4' },
+  chat: { id: 'chat', label: 'WhatsApp', categoriaId: 'salao_atendimento', descricaoCurta: 'Atendimento WhatsApp', iconName: 'MessageSquare', iconColor: '#10B981' },
+  caixa: { id: 'caixa', label: 'Caixa', categoriaId: 'financeiro_caixa', descricaoCurta: 'Entradas, saídas e rateio', iconName: 'Wallet', iconColor: '#22C55E' },
+  estoque: { id: 'estoque', label: 'Estoque', categoriaId: 'financeiro_caixa', descricaoCurta: 'Insumos e reposição', iconName: 'Boxes', iconColor: '#F59E0B' },
   compras: { id: 'compras', label: 'Compras', categoriaId: 'financeiro_caixa', descricaoCurta: '', iconName: 'ShoppingCart', iconColor: '#F59E0B' },
   cmv: { id: 'cmv', label: 'CMV', categoriaId: 'financeiro_caixa', descricaoCurta: 'Custo de mercadoria vendida', iconName: 'PieChart', iconColor: '#EC4899' },
-  equipe: { id: 'equipe', label: 'Equipe', categoriaId: 'estrutura_qualidade', descricaoCurta: 'Colaboradores ativos e funções', iconName: 'Users', iconColor: '#38BDF8' },
+  equipe: { id: 'equipe', label: 'Equipe', categoriaId: 'rh_selecao', descricaoCurta: 'Colaboradores e gestores', iconName: 'Users', iconColor: '#38BDF8' },
   selecao: { id: 'selecao', label: 'Seleção', categoriaId: 'rh_selecao', descricaoCurta: '', iconName: 'UserPlus', iconColor: '#F59E0B' },
-  rh: { id: 'rh', label: 'RH', categoriaId: 'rh_selecao', descricaoCurta: 'Recursos de RH, Folha, Vagas e Seleção', iconName: 'Briefcase', iconColor: '#10B981' },
-  unidades: { id: 'unidades', label: 'Unidades', categoriaId: 'estrutura_qualidade', descricaoCurta: 'Lojas e filiais operacionais', iconName: 'Building2', iconColor: '#F59E0B' },
-  setores: { id: 'setores', label: 'Setores', categoriaId: 'estrutura_qualidade', descricaoCurta: 'Áreas de atendimento e produção', iconName: 'Layers', iconColor: '#A855F7' },
-  checklists: { id: 'checklists', label: 'Checklists', categoriaId: 'salao_atendimento', descricaoCurta: 'Rotinas de abertura e fechamento', iconName: 'ClipboardCheck', iconColor: '#22C55E' },
+  rh: { id: 'rh', label: 'RH', categoriaId: 'rh_selecao', descricaoCurta: 'Folha, vagas e prontuários', iconName: 'Briefcase', iconColor: '#10B981' },
+  unidades: { id: 'unidades', label: 'Unidades', categoriaId: 'rh_selecao', descricaoCurta: 'Lojas e filiais', iconName: 'Building2', iconColor: '#F59E0B' },
+  setores: { id: 'setores', label: 'Setores', categoriaId: 'rh_selecao', descricaoCurta: 'Áreas de operação', iconName: 'Layers', iconColor: '#A855F7' },
+  checklists: { id: 'checklists', label: 'Checklists', categoriaId: 'salao_atendimento', descricaoCurta: 'Rotinas de turno', iconName: 'ClipboardCheck', iconColor: '#22C55E' },
   modulos: { id: 'modulos', label: 'Módulos', categoriaId: 'governanca_sistema', descricaoCurta: '', iconName: 'Boxes', iconColor: '#10B981' },
-  notificacoes: { id: 'notificacoes', label: 'Alertas', categoriaId: 'salao_atendimento', descricaoCurta: 'Incorporado ao menu Início', iconName: 'Bell', iconColor: '#EAB308' },
-  auditoria: { id: 'auditoria', label: 'Logs', categoriaId: 'governanca_sistema', descricaoCurta: 'Incorporado ao menu Ajustes', iconName: 'FileSearch', iconColor: '#06B6D4' },
-  permissoes: { id: 'permissoes', label: 'Acessos', categoriaId: 'rh_selecao', descricaoCurta: 'Alçadas de subordinados e acessos', iconName: 'KeyRound', iconColor: '#F43F5E' },
-  config: { id: 'config', label: 'Ajustes', categoriaId: 'governanca_sistema', descricaoCurta: 'Identidade, menus, logs, auditoria e backup', iconName: 'Settings', iconColor: '#10B981' },
+  notificacoes: { id: 'notificacoes', label: 'Alertas', categoriaId: 'salao_atendimento', descricaoCurta: 'Alertas do turno', iconName: 'Bell', iconColor: '#EAB308' },
+  auditoria: { id: 'auditoria', label: 'Logs', categoriaId: 'governanca_sistema', descricaoCurta: 'Auditoria e histórico', iconName: 'FileSearch', iconColor: '#06B6D4' },
+  permissoes: { id: 'permissoes', label: 'Acessos', categoriaId: 'rh_selecao', descricaoCurta: 'Permissões por colaborador', iconName: 'KeyRound', iconColor: '#F43F5E' },
+  config: { id: 'config', label: 'Ajustes', categoriaId: 'governanca_sistema', descricaoCurta: 'Identidade, menus e backup', iconName: 'Settings', iconColor: '#10B981' },
   servidor_ia: { id: 'servidor_ia', label: 'Servidor', categoriaId: 'governanca_sistema', descricaoCurta: '', iconName: 'Server', iconColor: '#F59E0B' }
 };
 
@@ -217,7 +215,7 @@ export const DEFAULT_CATEGORIES: NavCategory[] = [
     id: 'salao_atendimento',
     titulo: 'Salão',
     corSimbolo: '#94A3B8',
-    abas: ['home', 'quadro_branco', 'pdv', 'checklists', 'chat']
+    abas: ['home', 'pdv', 'checklists', 'chat']
   },
   {
     id: 'operacao_escalas',
@@ -233,19 +231,13 @@ export const DEFAULT_CATEGORIES: NavCategory[] = [
   },
   {
     id: 'rh_selecao',
-    titulo: 'RH & Vagas',
+    titulo: 'Gestão & Cadastros',
     corSimbolo: '#94A3B8',
-    abas: ['rh', 'cadastros', 'permissoes']
-  },
-  {
-    id: 'estrutura_qualidade',
-    titulo: 'Estrutura',
-    corSimbolo: '#94A3B8',
-    abas: ['equipe', 'unidades', 'setores', 'cargos']
+    abas: ['cadastros', 'rh', 'permissoes']
   },
   {
     id: 'governanca_sistema',
-    titulo: 'Sistema & Ajustes',
+    titulo: 'Sistema',
     corSimbolo: '#94A3B8',
     abas: ['aprovacoes', 'config']
   }

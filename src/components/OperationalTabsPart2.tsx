@@ -536,32 +536,37 @@ export function EquipeTab({
     }
   };
 
-  const gestoresDisponiveis = useMemo(() => {
+  const usuariosDaEmpresa = useMemo(() => {
+    const isSuper = isSuperAdminUser(currentUser);
+    const empAtiva = Number(data.empresaAtivaId || currentUser?.empresas_ids?.[0] || 0);
     return (data.usuarios || []).filter((u) => {
-      if (!isSuperAdminUser(currentUser) && isSuperAdminUser(u)) return false;
-      const empAtiva = Number(data.empresaAtivaId || 1);
-      const empIds = Array.isArray(u.empresas_ids) ? u.empresas_ids.map(Number) : [1];
-      if (!isSuperAdminUser(currentUser) && !empIds.includes(empAtiva)) return false;
-      return isSuperAdminUser(u) || isGestorEmpresaUser(u);
+      if (u.arquivado_legal) return false;
+      if (!isSuper && (isSuperAdminUser(u) || Number(u.id) === 1)) return false;
+      if (!isSuper && empAtiva > 0) {
+        const empIds = Array.isArray(u.empresas_ids)
+          ? u.empresas_ids.map(Number).filter((n: number) => n > 0)
+          : [];
+        if (Number(u.id) !== Number(currentUser?.id) && !empIds.includes(empAtiva)) return false;
+      }
+      return true;
     });
   }, [data.usuarios, currentUser, data.empresaAtivaId]);
 
+  const gestoresDisponiveis = useMemo(() => {
+    return usuariosDaEmpresa.filter((u) => isSuperAdminUser(u) || isGestorEmpresaUser(u));
+  }, [usuariosDaEmpresa]);
+
   const usuariosFiltrados = useMemo(() => {
-    const lista = (data.usuarios || []).filter((u) => {
-      if (!isSuperAdminUser(currentUser) && isSuperAdminUser(u)) return false;
-      const empAtiva = Number(data.empresaAtivaId || 1);
-      const empIds = Array.isArray(u.empresas_ids) ? u.empresas_ids.map(Number) : [1];
-      if (!isSuperAdminUser(currentUser) && !empIds.includes(empAtiva)) return false;
-      return true;
-    });
     if (filtroHierarquia === 'subordinados') {
-      return lista.filter((u) => isSubordinadoDoGestor(currentUser, u, data.empresaAtivaId));
+      return usuariosDaEmpresa.filter((u) => isSubordinadoDoGestor(currentUser, u, data.empresaAtivaId));
     }
     if (filtroHierarquia === 'gestores') {
-      return lista.filter((u) => isGestorEmpresaUser(u) || (isSuperAdminUser(currentUser) && isSuperAdminUser(u)));
+      return usuariosDaEmpresa.filter(
+        (u) => isGestorEmpresaUser(u) || (isSuperAdminUser(currentUser) && isSuperAdminUser(u))
+      );
     }
-    return lista;
-  }, [data.usuarios, filtroHierarquia, currentUser, data.empresaAtivaId]);
+    return usuariosDaEmpresa;
+  }, [usuariosDaEmpresa, filtroHierarquia, currentUser, data.empresaAtivaId]);
 
   const abrirModalUnicoColaborador = (u?: any) => {
     if (u) {
@@ -752,75 +757,53 @@ export function EquipeTab({
   };
 
   return (
-    <div className="space-y-6 w-full">
-      <div className="bg-[#11151E] border border-slate-800/90 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-1 min-w-0">
-          <h2 className="text-base font-semibold text-slate-100">
-            Equipe & Governança de Subordinados
-          </h2>
-          <p className="text-xs text-slate-400">
-            Os gestores da empresa podem definir as permissões dos subordinados e personalizar a aparência do sistema.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-          <div className="flex flex-wrap items-center gap-1 bg-[#0B0D11] p-1 rounded-lg border border-slate-800">
-            {[
-              { id: 'todos', label: ` Todos (${data.usuarios.length})` },
-              {
-                id: 'subordinados',
-                label: ` Subordinados (${
-                  data.usuarios.filter((u) =>
-                    isSubordinadoDoGestor(currentUser, u, data.empresaAtivaId)
-                  ).length
-                })`
-              },
-              {
-                id: 'gestores',
-                label: ` Gestores (${
-                  data.usuarios.filter(
-                    (u) =>
-                      (!isSuperAdminUser(u) && Number(u.id) !== 1 && isGestorEmpresaUser(u)) ||
-                      (isSuperAdminUser(currentUser) && isSuperAdminUser(u))
-                  ).length
-                })`
-              }
-            ].map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setFiltroHierarquia(f.id as any)}
-                className={`px-2.5 py-1.5 rounded text-xs font-semibold transition-all cursor-pointer ${
-                  filtroHierarquia === f.id
-                    ? 'bg-[#10B981] text-[#04120C] font-bold'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-
-          {podeMudarAparenciaSistema(currentUser) && (
+    <div className="space-y-4 w-full">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1 bg-[#0B0D11] p-1 rounded-lg border border-slate-800">
+          {[
+            { id: 'todos', label: `Todos (${usuariosDaEmpresa.length})` },
+            {
+              id: 'subordinados',
+              label: `Subordinados (${
+                usuariosDaEmpresa.filter((u) =>
+                  isSubordinadoDoGestor(currentUser, u, data.empresaAtivaId)
+                ).length
+              })`
+            },
+            {
+              id: 'gestores',
+              label: `Gestores (${
+                usuariosDaEmpresa.filter(
+                  (u) =>
+                    (!isSuperAdminUser(u) && Number(u.id) !== 1 && isGestorEmpresaUser(u)) ||
+                    (isSuperAdminUser(currentUser) && isSuperAdminUser(u))
+                ).length
+              })`
+            }
+          ].map((f) => (
             <button
+              key={f.id}
               type="button"
-              onClick={() => onNavigateDeepLink({ tab: 'config' })}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#10B981] bg-[#10B981]/15 hover:bg-[#10B981]/25 border border-[#10B981]/40 rounded min-h-[42px] cursor-pointer"
+              onClick={() => setFiltroHierarquia(f.id as any)}
+              className={`px-3 py-1.5 rounded text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                filtroHierarquia === f.id
+                  ? 'bg-[#10B981] text-[#04120C] font-semibold'
+                  : 'text-slate-400 hover:text-white'
+              }`}
             >
-              <Palette className="w-3.5 h-3.5 shrink-0" />
-              <span>Aparência & Permissões</span>
+              {f.label}
             </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => abrirModalUnicoColaborador()}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-950 bg-amber-500 hover:bg-amber-400 rounded min-h-[42px] cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5 shrink-0" />
-            <span>Novo Colaborador</span>
-          </button>
+          ))}
         </div>
+
+        <button
+          type="button"
+          onClick={() => abrirModalUnicoColaborador()}
+          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#04120C] bg-[#10B981] hover:bg-[#34D399] rounded-lg min-h-[38px] whitespace-nowrap cursor-pointer transition-colors"
+        >
+          <Plus className="w-3.5 h-3.5 shrink-0" />
+          <span>Novo Colaborador</span>
+        </button>
       </div>
 
       
@@ -862,17 +845,15 @@ export function EquipeTab({
                         <VisualAvatar name={u.nome} role={u.cargo} size="sm" />
                         <div>
                           <div className="font-semibold text-slate-100 flex items-center gap-1.5 flex-wrap">
-                            <span className="font-mono text-amber-400">#{u.id}</span>
+                            <span className="font-mono text-slate-500 tabular-nums">#{u.id}</span>
                             <span>{u.nome}</span>
                             {ehSubordinado && (
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-[#10B981]/15 text-[#10B981] border border-[#10B981]/30">
-                                 Subordinado
-                              </span>
+                              <span className="text-[11px] text-[#10B981] font-normal">· Subordinado</span>
                             )}
                           </div>
                           {gestorDireto && (
-                            <div className="text-[10px] text-slate-400 mt-0.5">
-                              Gestor: <span className="text-slate-300 font-medium">{gestorDireto.nome}</span>
+                            <div className="text-[11px] text-slate-400 mt-0.5">
+                              Gestor: {gestorDireto.nome}
                             </div>
                           )}
                         </div>
@@ -880,21 +861,9 @@ export function EquipeTab({
                     </td>
                     <td className="py-2.5 px-4">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-slate-200">{u.cargo}</span>
-                        <span className="text-slate-600">·</span>
-                        <span className="font-mono text-amber-400">{u.tipo}</span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1 mt-1">
-                        {isGestorEmpresaUser(u) && (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                             Define Subordinados
-                          </span>
-                        )}
-                        {podeMudarAparenciaSistema(u) && (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-purple-500/15 text-purple-300 border border-purple-500/30">
-                             Muda Aparência
-                          </span>
-                        )}
+                        <span className="text-slate-200">{u.cargo || 'Colaborador'}</span>
+                        <span className="text-slate-600" aria-hidden="true">·</span>
+                        <span className="text-slate-400">{u.tipo}</span>
                       </div>
                     </td>
                     <td className="py-2.5 px-4 font-mono text-slate-300">{u.telefone || '—'}</td>
@@ -5152,16 +5121,23 @@ export function ConfigTab({
   }, [data]);
 
   const usuariosPermissoes = useMemo(() => {
+    const isSuper = isSuperAdminUser(currentUser);
+    const empAtiva = Number(data.empresaAtivaId || currentUser?.empresas_ids?.[0] || 0);
     return (data.usuarios || []).filter((u: any) => {
       if (u.arquivado_legal) return false;
       const ehContaAdminMaster =
         isSuperAdminUser(u) ||
         Number(u.id) === 1 ||
         String(u.nome || '').toLowerCase().trim() === 'admin master';
-      if (!isSuperAdminUser(currentUser) && ehContaAdminMaster) return false;
-      if (data.empresaAtivaId) {
-        const empIds = Array.isArray(u.empresas_ids) ? u.empresas_ids.map(Number) : [1];
-        if (!isSuperAdminUser(currentUser) && !empIds.includes(Number(data.empresaAtivaId))) return false;
+      if (!isSuper && ehContaAdminMaster) return false;
+      if (!isSuper) {
+        const empIds = Array.isArray(u.empresas_ids)
+          ? u.empresas_ids.map(Number).filter((n: number) => n > 0)
+          : [];
+        if (Number(u.id) !== Number(currentUser?.id)) {
+          if (empIds.length === 0) return false;
+          if (empAtiva > 0 && !empIds.includes(empAtiva)) return false;
+        }
       }
       return true;
     });
@@ -5171,6 +5147,15 @@ export function ConfigTab({
     return Number(usuariosPermissoes[0]?.id || currentUser?.id || 0);
   });
   const [salvandoPermissoes, setSalvandoPermissoes] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (
+      usuariosPermissoes.length > 0 &&
+      !usuariosPermissoes.some((u: any) => Number(u.id) === Number(usuarioSelecionadoId))
+    ) {
+      setUsuarioSelecionadoId(Number(usuariosPermissoes[0].id));
+    }
+  }, [usuariosPermissoes, usuarioSelecionadoId]);
 
   const usuarioAtual =
     usuariosPermissoes.find((u) => Number(u.id) === Number(usuarioSelecionadoId)) ||
@@ -5772,72 +5757,60 @@ export function ConfigTab({
               </>
             ) : modoMenuIndividual === 'permissoes' ? (
               <>
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#10B981]/15 border border-[#10B981]/40 text-[10px] font-black uppercase tracking-wider text-[#10B981] mb-1">
-                  <Users className="w-3.5 h-3.5 shrink-0" />
-                  <span>Menu Individual Restrito por Permissão</span>
-                </div>
-                <h2 className="text-base font-bold text-slate-100">
-                  Permissões de Acesso &amp; Alçadas de Subordinados
+                <h2 className="text-base font-semibold text-slate-100">
+                  Permissões de Acesso
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Defina exatamente quais menus e ações cada colaborador ou subordinado pode visualizar, criar, editar ou aprovar no sistema.
+                  Defina quais menus e ações cada colaborador da empresa pode visualizar ou editar.
                 </p>
               </>
             ) : (
               <>
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#10B981]/15 border border-[#10B981]/40 text-[10px] font-black uppercase tracking-wider text-[#10B981] mb-1">
-                  <Palette className="w-3.5 h-3.5 shrink-0" />
-                  <span>Identidade Visual da Empresa</span>
-                </div>
-                <h2 className="text-base font-bold text-slate-100">
-                  Aparência &amp; Marca da Empresa (Logo &amp; Cores)
+                <h2 className="text-base font-semibold text-slate-100">
+                  Aparência &amp; Marca
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Personalize a logo, o nome e a paleta de cores da sua empresa. Para personalizar o menu, basta <strong>arrastar e soltar</strong> os itens no próprio menu ou <strong>segurar pressionado no texto</strong> para editar!
+                  Personalize logo, cores e organização dos menus da empresa.
                 </p>
               </>
             )}
           </div>
 
-          
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto min-w-0">
-            <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#0B0D11] border border-[#10B981]/35 w-full sm:w-auto min-w-0">
-              <Users className="w-3.5 h-3.5 text-[#10B981] shrink-0" />
-              <span className="text-[11px] text-slate-400 shrink-0">Operador:</span>
-              <select
-                value={currentUser?.id || 1}
-                onChange={(e) => {
-                  const found = (data.usuarios || []).find(
-                    (u) => Number(u.id) === Number(e.target.value)
-                  );
-                  if (found && onSwitchCurrentUser) {
-                    if (isSuperAdminUser(found) && !isSuperAdminUser(currentUser)) {
-                      showAlert('Acesso Restrito', 'O usuário Admin Master só pode ser acessado com credenciais mestras na tela de login.');
-                      return;
-                    }
-                    onSwitchCurrentUser(found);
-                  }
-                }}
-                className="!bg-transparent !border-none text-xs font-bold text-slate-100 focus:outline-none cursor-pointer truncate min-w-0 flex-1 !p-0"
-                title="Alternar operador / testar visão de Gestor da Empresa"
-              >
-                {(data.usuarios || [])
-                  .filter((u) => {
-                    if (isSuperAdminUser(currentUser)) return true;
-                    if (isSuperAdminUser(u)) return false;
-                    const empAtiva = Number(data.empresaAtivaId || 1);
-                    const empIds = Array.isArray(u.empresas_ids) ? u.empresas_ids.map(Number) : [1];
-                    return empIds.includes(empAtiva);
-                  })
-                  .map((u) => (
-                    <option key={u.id} value={u.id} className="bg-[#0B0D11] text-slate-100">
-                      {isSuperAdminUser(u) ? ' ' : isGestorEmpresaUser(u) ? ' ' : ' '}
-                      {u.nome} ({u.tipo})
-                    </option>
-                  ))}
-              </select>
-            </div>
-          </div>
+          {(() => {
+            const operadoresPermitidos = usuariosPermissoes.filter((u: any) => {
+              if (isSuperAdminUser(currentUser)) return true;
+              if (Number(u.id) === Number(currentUser?.id)) return true;
+              return isSubordinadoDoGestor(currentUser, u, data.empresaAtivaId);
+            });
+            if (operadoresPermitidos.length <= 1) return null;
+            return (
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto min-w-0">
+                <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#0B0D11] border border-slate-800 w-full sm:w-auto min-w-0">
+                  <Users className="w-3.5 h-3.5 text-[#10B981] shrink-0" />
+                  <span className="text-[11px] text-slate-400 shrink-0">Operador:</span>
+                  <select
+                    value={currentUser?.id || ''}
+                    onChange={(e) => {
+                      const found = operadoresPermitidos.find(
+                        (u: any) => Number(u.id) === Number(e.target.value)
+                      );
+                      if (found && onSwitchCurrentUser) {
+                        onSwitchCurrentUser(found);
+                      }
+                    }}
+                    className="!bg-transparent !border-none text-xs font-semibold text-slate-100 focus:outline-none cursor-pointer truncate min-w-0 flex-1 !p-0"
+                    title="Alternar visão de subordinado"
+                  >
+                    {operadoresPermitidos.map((u: any) => (
+                      <option key={u.id} value={u.id} className="bg-[#0B0D11] text-slate-100">
+                        {u.nome} ({u.tipo})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            );
+          })()}
         </div>
 
         
@@ -9582,26 +9555,25 @@ export function CadastrosPessoasTab(props: CommonTabProps) {
     });
 
     usuariosLista.forEach((u: any) => {
-      if (!isSuperAdminUser(currentUser) && isSuperAdminUser(u)) return;
-      const empAtiva = Number(data.empresaAtivaId || 0);
-      const empIds = Array.isArray(u.empresas_ids) ? u.empresas_ids.map(Number).filter((n: number) => n > 0) : [];
-      if (!isSuperAdminUser(currentUser) && empAtiva > 0 && empIds.length > 0 && !empIds.includes(empAtiva)) return;
+      if (u.arquivado_legal) return;
+      if (!isSuperAdminUser(currentUser) && (isSuperAdminUser(u) || Number(u.id) === 1)) return;
+      const empAtiva = Number(data.empresaAtivaId || currentUser?.empresas_ids?.[0] || 0);
+      const empIds = Array.isArray(u.empresas_ids)
+        ? u.empresas_ids.map(Number).filter((n: number) => n > 0)
+        : [];
+      if (!isSuperAdminUser(currentUser) && Number(u.id) !== Number(currentUser?.id)) {
+        if (empIds.length === 0) return;
+        if (empAtiva > 0 && !empIds.includes(empAtiva)) return;
+      }
 
       const uid = Number(u.id);
       const chave = String(u.nome || '').trim().toLowerCase();
       const rawTel = String(u.telefone || '').includes('@') ? '' : String(u.telefone || '');
-      const uTel8 = rawTel.replace(/\D/g, '').slice(-8);
-      if (
-        !chave ||
-        usuariosIdsJaListados.has(uid) ||
-        nomesJaListados.has(chave) ||
-        (uTel8.length >= 8 && telefonesColaboradoresJaListados.has(uTel8))
-      ) {
+      if (!chave || usuariosIdsJaListados.has(uid) || nomesJaListados.has(chave)) {
         return;
       }
       usuariosIdsJaListados.add(uid);
       nomesJaListados.add(chave);
-      if (uTel8.length >= 8) telefonesColaboradoresJaListados.add(uTel8);
       const isGestor = isGestorEmpresaUser(u) || isSuperAdminUser(u);
       base.push({
         id: 100000 + uid,
@@ -9613,13 +9585,13 @@ export function CadastrosPessoasTab(props: CommonTabProps) {
         whatsapp: rawTel,
         email: u.email || '',
         papeis: isGestor ? ['gestor_conta', 'colaborador_efetivo'] : ['colaborador_efetivo'],
-        empresa_id: Number(empIds[0] || 0),
+        empresa_id: Number(empIds[0] || empAtiva || 0),
         gestor_id: u.gestor_id ?? null,
         cidade: 'Belém - PA',
         cargo_ou_ramo: `${u.cargo || 'Operacional'} (${u.tipo || 'Colaborador'})`,
         comunidade_wpp_autorizada: true,
         interacao_sistema_bloqueada: false,
-        observacoes: 'Sincronizado da Equipe do Sistema',
+        observacoes: 'Sincronizado da Equipe',
         arquivado_legal: false,
         criado_em: getTodayISO()
       });
@@ -9966,130 +9938,95 @@ export function CadastrosPessoasTab(props: CommonTabProps) {
         </div>
       )}
       
-      <div className="bg-[#071712] border border-[#10B981]/30 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-[#10B981]/15 border border-[#10B981]/40 flex items-center justify-center text-[#10B981] shrink-0">
-            <Users className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <h2 className="text-base font-bold text-white truncate">
-              Cadastros Unificados (PF/PJ • Empresa • Freelancer • Autônomo Independente)
-            </h2>
-            <p className="text-xs text-slate-400">
-              Suporta cadastros com ou sem vínculo empresarial e com ou sem gestor superior
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => handleOpenNew('colaborador_efetivo', 'PF')}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-[#05100C] bg-[#10B981] hover:bg-[#34D399] rounded-xl cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span> Novo Colaborador / Gestor</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleOpenNew('colaborador_free', 'FREELANCER')}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-[#05100C] bg-[#F59E0B] hover:bg-[#FBBF24] rounded-xl cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span> Novo Freelancer / Autônomo</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleOpenNew('cliente', 'PF')}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-white/10 hover:bg-white/15 border border-white/15 rounded-xl cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span> Cliente / Fornecedor</span>
-          </button>
-        </div>
-      </div>
-
-      
-      <div className="bg-[#071712] border border-white/10 rounded-xl p-2 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1 bg-[#0B0D11] p-1 rounded-lg border border-slate-800">
           {[
-            { id: 'unificado', label: ` Base Geral Unificada (${contadores.total})` },
-            { id: 'equipe', label: ` Matriz de Permissões & Escalas (${(data.usuarios || []).length})` },
-            { id: 'freelancers', label: ` Match Diárias Free (${(data.freelancers || []).length})` },
-            { id: 'empresas', label: ` Empresas & WhatsApp (${(data.empresas || []).length})` },
-            { id: 'arquivados', label: ` Arquivados / Desarquivar (${listaArquivados.length})` }
-          ].map((tab) => (
+            { id: 'todos', label: 'Todos', count: contadores.total },
+            { id: 'colaborador_efetivo', label: 'Colaboradores', count: contadores.efetivos },
+            { id: 'colaborador_free', label: 'Freelancers', count: contadores.free },
+            { id: 'cliente', label: 'Clientes', count: contadores.clientes },
+            { id: 'fornecedor', label: 'Fornecedores', count: contadores.fornecedores }
+          ].map((item) => (
             <button
-              key={tab.id}
+              key={item.id}
               type="button"
-              onClick={() => setSubHub(tab.id as any)}
-              className={`px-3 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                subHub === tab.id
-                  ? tab.id === 'arquivados'
-                    ? 'bg-rose-500 text-white shadow'
-                    : 'bg-[#10B981] text-[#05100C] shadow'
-                  : tab.id === 'arquivados' && listaArquivados.length > 0
-                  ? 'bg-rose-500/20 text-rose-200 border border-rose-500/40'
-                  : 'bg-[#05100C] text-slate-300 hover:text-white border border-white/10'
+              onClick={() => {
+                setSubHub('unificado');
+                setFiltroPapel(item.id as any);
+              }}
+              className={`px-3 py-1.5 rounded text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                subHub === 'unificado' && filtroPapel === item.id
+                  ? 'bg-[#10B981] text-[#04120C] font-semibold'
+                  : 'text-slate-400 hover:text-white'
               }`}
             >
-              {tab.label}
+              {item.label} <span className="font-mono tabular-nums opacity-75">({item.count})</span>
             </button>
           ))}
+          {listaArquivados.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setSubHub(subHub === 'arquivados' ? 'unificado' : 'arquivados')}
+              className={`px-3 py-1.5 rounded text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                subHub === 'arquivados'
+                  ? 'bg-rose-500 text-white font-semibold'
+                  : 'text-rose-300 hover:text-rose-200'
+              }`}
+            >
+              Arquivados <span className="font-mono tabular-nums">({listaArquivados.length})</span>
+            </button>
+          )}
         </div>
 
-        <div className="flex items-center gap-2 text-[11px] font-mono px-2">
-          <span className="text-[#10B981]"> Comunidade WPP: {contadores.comunidadeWpp}</span>
-          <span className="text-slate-600">|</span>
-          <span className="text-rose-400"> Bloqueados Sistema: {contadores.proibidosSistema}</span>
-        </div>
+        <button
+          type="button"
+          onClick={() => handleOpenNew('colaborador_efetivo', 'PF')}
+          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#04120C] bg-[#10B981] hover:bg-[#34D399] rounded-lg min-h-[38px] whitespace-nowrap cursor-pointer transition-colors"
+        >
+          <Plus className="w-3.5 h-3.5 shrink-0" />
+          <span>Novo Cadastro</span>
+        </button>
       </div>
 
-      
-      {subHub === 'equipe' && <EquipeTab {...props} />}
-      {subHub === 'freelancers' && <FreelancersTab {...props} />}
-      {subHub === 'empresas' && <EmpresasTab {...props} />}
-
       {subHub === 'arquivados' && (
-        <div className="bg-[#071712] border border-rose-500/35 rounded-xl p-4 sm:p-5 space-y-4">
-          <div>
-            <h3 className="text-sm font-bold text-white">
-              Cadastros e Registros Arquivados ({listaArquivados.length})
+        <div className="bg-[#11151E] border border-rose-500/35 rounded-xl p-4 sm:p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-white">
+              Registros Arquivados ({listaArquivados.length})
             </h3>
-            <p className="text-xs text-slate-400">
-              Qualquer cadastro arquivado por engano aparece aqui e pode ser restaurado imediatamente com 1 clique.
-            </p>
+            <button
+              type="button"
+              onClick={() => setSubHub('unificado')}
+              className="text-xs text-slate-400 hover:text-white cursor-pointer"
+            >
+              Voltar
+            </button>
           </div>
           {listaArquivados.length === 0 ? (
-            <div className="p-4 rounded-xl bg-[#05100C] border border-white/10 text-xs text-emerald-300">
-              Nenhum cadastro arquivado no momento. Todos os registros estão ativos na Base Geral Unificada.
+            <div className="p-4 rounded-lg bg-[#0B0D11] border border-slate-800 text-xs text-slate-400">
+              Nenhum cadastro arquivado no momento.
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               {listaArquivados.map((arq: any) => (
                 <div
                   key={`${arq.tabela}-${arq.id}`}
-                  className="p-4 rounded-xl bg-[#05100C] border border-rose-500/40 flex flex-col justify-between gap-3"
+                  className="p-3.5 rounded-lg bg-[#0B0D11] border border-slate-800 flex flex-col justify-between gap-3"
                 >
                   <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[10px] font-mono">
-                      <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 font-bold">
-                        {arq.rotuloTabela || arq.tabela}
-                      </span>
-                      <span className="text-slate-500">ID #{arq.id}</span>
+                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                      <span>{arq.rotuloTabela || arq.tabela}</span>
+                      <span className="font-mono tabular-nums">#{arq.id}</span>
                     </div>
-                    <div className="text-sm font-bold text-white">{arq.nome}</div>
+                    <div className="text-sm font-semibold text-white">{arq.nome}</div>
                     {arq.detalhe && <div className="text-xs text-slate-400">{arq.detalhe}</div>}
-                    {arq.whatsapp && (
-                      <div className="text-[11px] font-mono text-[#10B981]">{arq.whatsapp}</div>
-                    )}
                   </div>
                   <button
                     type="button"
                     onClick={() => handleRestaurarArquivado(arq.id, arq.tabela, arq.nome)}
-                    className="w-full py-2 px-3 rounded-lg bg-[#10B981] hover:bg-[#34D399] text-[#05100C] text-xs font-black cursor-pointer"
+                    className="w-full py-2 px-3 rounded-lg bg-[#10B981] hover:bg-[#34D399] text-[#04120C] text-xs font-semibold cursor-pointer"
                   >
-                    Desarquivar / Restaurar Cadastro
+                    Restaurar
                   </button>
                 </div>
               ))}
@@ -10098,39 +10035,8 @@ export function CadastrosPessoasTab(props: CommonTabProps) {
         </div>
       )}
 
-      
       {subHub === 'unificado' && (
         <>
-          
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
-            {[
-              { id: 'todos', label: 'Todos', count: contadores.total, symbol: '' },
-              { id: 'colaborador_efetivo', label: 'Efetivos', count: contadores.efetivos, symbol: '' },
-              { id: 'colaborador_free', label: 'Colab. Free', count: contadores.free, symbol: '' },
-              { id: 'gestor_conta', label: 'Gestores', count: contadores.gestores, symbol: '' },
-              { id: 'cliente', label: 'Clientes', count: contadores.clientes, symbol: '' },
-              { id: 'fornecedor', label: 'Fornecedores', count: contadores.fornecedores, symbol: '' },
-              { id: 'comunidade_wpp', label: 'Comunidade WPP', count: contadores.comunidadeWpp, symbol: '' },
-              { id: 'bloqueados', label: 'Proibidos Sist.', count: contadores.proibidosSistema, symbol: '' }
-            ].map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setFiltroPapel(item.id as any)}
-                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                  filtroPapel === item.id
-                    ? 'bg-[#113025] border-[#10B981] shadow-md'
-                    : 'bg-[#071712] border-white/10 hover:border-white/25'
-                }`}
-              >
-                <div className="text-[10px] text-slate-400 flex items-center gap-1 truncate">
-                  <span>{item.symbol}</span>
-                  <span className="truncate">{item.label}</span>
-                </div>
-                <div className="text-base font-mono font-black text-white mt-0.5">{item.count}</div>
-              </button>
-            ))}
-          </div>
 
           
           <div className="bg-[#071712] border border-white/10 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">

@@ -108,19 +108,6 @@ export const MODULE_CLEAN_GUIDES: Record<TabId, ModuleCleanGuide> = {
       { id: 'stage_3', slug: 'alertas-lembretes', label: '3. Alertas & Atividades', shortDesc: 'Central de alertas, lembretes e últimos registros' }
     ]
   },
-  quadro_branco: {
-    title: 'Quadro Branco Pessoal',
-    subtitle: 'Lousa dedicada em tela cheia para post-its, pinos, cores e organização de turno',
-    whatItDoes: 'Espaço visual dedicado e isolado para cada colaborador organizar tarefas, post-its, pinos e zonas de trabalho sem poluir o painel principal.',
-    steps: [
-      'Adicione post-its, pinos e áreas personalizadas diretamente na lousa.',
-      'Use o zoom, grade e abas para estruturar seu turno de trabalho.'
-    ],
-    mode: 'dom_stages',
-    subTabs: [
-      { id: 'stage_1', slug: 'lousa', label: '1. Lousa em Tela Cheia', shortDesc: 'Quadro branco pessoal interativo' }
-    ]
-  },
   aprovacoes: {
     title: 'Aprovações, Quarentena LGPD & Acessos',
     subtitle: 'Gestão de novos cadastros pendentes, vínculos de empresa e delegação de equipe',
@@ -683,77 +670,65 @@ export const CleanModuleShell: React.FC<CleanModuleShellProps> = ({
         showDetailedDescriptions ? 'urutau-show-all-legends' : 'urutau-clean-mode'
       }`}
     >
-      <div className="bg-[#12161F] border border-slate-800 rounded-xl overflow-hidden flex flex-col max-w-full">
-        <div className="px-4 py-3 flex flex-col gap-3">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 min-w-0">
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-col md:flex-row md:items-center gap-1 md:gap-2">
-                <h1 className="text-base sm:text-lg font-semibold text-slate-100 tracking-tight truncate">
-                  {customLabel || guide.title}
-                </h1>
-                <span className="hidden md:inline-block text-slate-600" aria-hidden="true">·</span>
-                <span className="text-xs text-slate-400 line-clamp-2 md:truncate md:max-w-md">
-                  {showTopSubTabs && activeSubTabMeta ? activeSubTabMeta.shortDesc : guide.subtitle}
-                </span>
-              </div>
-            </div>
+      <div className="border-b border-slate-800/80 pb-3 flex flex-col gap-3 max-w-full">
+        <div className="flex items-center justify-between gap-3 min-w-0">
+          <h1 className="text-lg font-semibold text-slate-100 tracking-tight truncate">
+            {customLabel || guide.title}
+          </h1>
 
-            <div className="flex items-center gap-2 w-full md:w-auto shrink-0">
-              <button
-                type="button"
-                onClick={() => setHelpOpen((prev) => !prev)}
-                className={`w-full md:w-auto px-3.5 py-2 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors min-h-[40px] ${
-                  helpOpen
-                    ? 'bg-[#181D28] border-slate-600 text-white'
-                    : 'bg-[#0E1117] border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
-                }`}
-                title="Como usar esta tela passo a passo"
-              >
-                <HelpCircle className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                <span>Como usar</span>
-              </button>
-            </div>
-          </div>
+          <button
+            type="button"
+            onClick={() => setHelpOpen((prev) => !prev)}
+            className={`p-2 rounded-lg border text-xs inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+              helpOpen
+                ? 'bg-[#181D28] border-slate-600 text-white'
+                : 'bg-transparent border-transparent text-slate-400 hover:text-white hover:bg-white/[0.04]'
+            }`}
+            title="Ajuda rápida desta tela"
+            aria-label="Ajuda rápida desta tela"
+          >
+            <HelpCircle className="w-4 h-4 shrink-0" />
+          </button>
+        </div>
 
-          {showTopSubTabs && (
-            <div className="flex flex-col md:flex-row md:flex-wrap items-stretch gap-2 p-1.5 rounded-lg bg-[#0E1117] border border-slate-800 w-full max-w-full">
-              {guide.subTabs.map((sub, idx) => {
-                const isSelected = !showAllStages && selectedStageIndex === idx;
-                return (
-                  <button
-                    key={sub.id}
-                    type="button"
-                    onClick={() => handleSelectStage(idx)}
-                    title={sub.shortDesc}
-                    className={`w-full md:w-auto min-h-[40px] px-3.5 py-2 rounded-md text-xs font-medium flex items-center justify-center text-center leading-tight cursor-pointer transition-colors ${
-                      isSelected
-                        ? 'bg-[#181D28] text-white border border-slate-700'
-                        : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.04]'
-                    }`}
-                  >
-                    <span className="whitespace-nowrap truncate">{sub.label}</span>
-                  </button>
-                );
-              })}
-
-              {guide.mode === 'dom_stages' && detectedSectionCount > 1 && (
+        {showTopSubTabs && (
+          <div className="flex items-center gap-1 overflow-x-auto pb-0.5 w-full max-w-full">
+            {guide.subTabs.map((sub, idx) => {
+              const isSelected = !showAllStages && selectedStageIndex === idx;
+              return (
                 <button
+                  key={sub.id}
                   type="button"
-                  onClick={() => setShowAllStages((prev) => !prev)}
-                  title="Ver todas as seções desta tela na mesma página"
-                  className={`w-full md:w-auto min-h-[40px] px-3.5 py-2 rounded-md text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                    showAllStages
+                  onClick={() => handleSelectStage(idx)}
+                  title={sub.shortDesc}
+                  className={`min-h-[36px] px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    isSelected
                       ? 'bg-[#181D28] text-white border border-slate-700'
                       : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.04]'
                   }`}
                 >
-                  <Layers className="w-3.5 h-3.5 shrink-0" />
-                  <span>Tudo</span>
+                  {sub.label}
                 </button>
-              )}
-            </div>
-          )}
-        </div>
+              );
+            })}
+
+            {guide.mode === 'dom_stages' && detectedSectionCount > 1 && (
+              <button
+                type="button"
+                onClick={() => setShowAllStages((prev) => !prev)}
+                title="Ver todas as seções"
+                className={`min-h-[36px] px-3 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  showAllStages
+                    ? 'bg-[#181D28] text-white border border-slate-700'
+                    : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.04]'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5 shrink-0" />
+                <span>Tudo</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {helpOpen && (
@@ -994,13 +969,6 @@ export const HomeDashboardHub: React.FC<{
               </button>
               <button
                 type="button"
-                onClick={() => onNavigateTab('quadro_branco')}
-                className="px-3.5 py-2 rounded-lg border border-slate-700 bg-[#181D28] hover:bg-slate-800 text-slate-100 text-xs font-medium min-h-[38px] cursor-pointer transition-colors whitespace-nowrap"
-              >
-                Quadro Branco
-              </button>
-              <button
-                type="button"
                 onClick={() => onNavigateTab('reservas', 'mapa-salao')}
                 className="px-3.5 py-2 rounded-lg border border-slate-700 bg-[#181D28] hover:bg-slate-800 text-slate-100 text-xs font-medium min-h-[38px] cursor-pointer transition-colors whitespace-nowrap"
               >
@@ -1021,31 +989,18 @@ export const HomeDashboardHub: React.FC<{
           <button
             type="button"
             onClick={() => onNavigateTab('caixa', 'fluxo-turno')}
-            className="p-4 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-3 hover:brightness-110"
-            style={caixaTheme.cardBoxStyle}
+            className="p-4 rounded-xl bg-[#11151E] border border-slate-800 hover:border-slate-700 text-left transition-colors cursor-pointer flex flex-col justify-between gap-2.5"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
-                <span
-                  className="w-2 h-2 rounded-full shrink-0"
-                  style={{ backgroundColor: caixaTheme.hex }}
-                />
-                <span>Saldo Líquido em {caixaTheme.label}</span>
-              </span>
-              <span
-                className="px-2 py-0.5 rounded border text-[10px] font-mono font-bold"
-                style={caixaTheme.badgeStyle}
-              >
-                {caixaTheme.label}
-              </span>
+            <div className="text-xs font-medium text-slate-400">
+              Saldo em {caixaTheme.label}
             </div>
             <div>
-              <div className="text-xl sm:text-2xl font-mono font-black text-white tabular-nums">
+              <div className="text-xl sm:text-2xl font-mono font-bold text-white tabular-nums">
                 {formatBRL(resumo.saldoCaixa)}
               </div>
-              <div className="text-[11px] font-mono text-slate-300 mt-1 flex items-center justify-between">
-                <span style={{ color: caixaTheme.hex }}>Entradas: {formatBRL(resumo.entradas)}</span>
-                <span className="text-rose-400">Saídas: {formatBRL(resumo.saidas)}</span>
+              <div className="text-[11px] font-mono text-slate-400 mt-1 flex items-center justify-between tabular-nums">
+                <span className="text-emerald-400">+{formatBRL(resumo.entradas)}</span>
+                <span className="text-rose-400">-{formatBRL(resumo.saidas)}</span>
               </div>
             </div>
           </button>
@@ -1053,30 +1008,17 @@ export const HomeDashboardHub: React.FC<{
           <button
             type="button"
             onClick={() => onNavigateTab('reservas', 'mapa-salao')}
-            className="p-4 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-3 hover:brightness-110"
-            style={reservasTheme.cardBoxStyle}
+            className="p-4 rounded-xl bg-[#11151E] border border-slate-800 hover:border-slate-700 text-left transition-colors cursor-pointer flex flex-col justify-between gap-2.5"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
-                <span
-                  className="w-2 h-2 rounded-full shrink-0"
-                  style={{ backgroundColor: reservasTheme.hex }}
-                />
-                <span>{reservasTheme.label} & Salão</span>
-              </span>
-              <span
-                className="px-2 py-0.5 rounded border text-[10px] font-mono font-bold"
-                style={reservasTheme.badgeStyle}
-              >
-                {resumo.reservasConfirmadas} Confirmadas
-              </span>
+            <div className="text-xs font-medium text-slate-400">
+              {reservasTheme.label}
             </div>
             <div>
-              <div className="text-xl sm:text-2xl font-mono font-black text-white tabular-nums">
-                {resumo.totalReservas} Mesas • {resumo.totalPaxReservas} Pax
+              <div className="text-xl sm:text-2xl font-mono font-bold text-white tabular-nums">
+                {resumo.totalReservas} mesas · {resumo.totalPaxReservas} pax
               </div>
-              <div className="text-[11px] mt-1 font-medium" style={{ color: reservasTheme.hex }}>
-                Toque para abrir {reservasTheme.label} e planta do salão
+              <div className="text-[11px] text-slate-400 mt-1 tabular-nums">
+                {resumo.reservasConfirmadas} confirmadas
               </div>
             </div>
           </button>
@@ -1084,42 +1026,19 @@ export const HomeDashboardHub: React.FC<{
           <button
             type="button"
             onClick={() => onNavigateTab('estoque', 'posicao-estoque')}
-            className="p-4 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-3 hover:brightness-110"
-            style={estoqueTheme.cardBoxStyle}
+            className="p-4 rounded-xl bg-[#11151E] border border-slate-800 hover:border-slate-700 text-left transition-colors cursor-pointer flex flex-col justify-between gap-2.5"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
-                <span
-                  className="w-2 h-2 rounded-full shrink-0"
-                  style={{ backgroundColor: estoqueTheme.hex }}
-                />
-                <span>{estoqueTheme.label} & Insumos</span>
-              </span>
-              <span
-                className="px-2 py-0.5 rounded border text-[10px] font-mono font-bold"
-                style={
-                  resumo.estoqueCritico.length > 0
-                    ? {
-                        backgroundColor: 'rgba(244, 63, 94, 0.2)',
-                        color: '#FDA4AF',
-                        borderColor: 'rgba(244, 63, 94, 0.45)'
-                      }
-                    : estoqueTheme.badgeStyle
-                }
-              >
-                {resumo.estoqueCritico.length > 0
-                  ? `${resumo.estoqueCritico.length} em Alerta`
-                  : `${estoqueTheme.label} Saudável`}
-              </span>
+            <div className="text-xs font-medium text-slate-400">
+              {estoqueTheme.label}
             </div>
             <div>
-              <div className="text-xl sm:text-2xl font-mono font-black text-white tabular-nums">
-                {resumo.totalEstoque} Itens Ativos
+              <div className="text-xl sm:text-2xl font-mono font-bold text-white tabular-nums">
+                {resumo.totalEstoque} itens
               </div>
-              <div className="text-[11px] mt-1" style={{ color: estoqueTheme.hex }}>
+              <div className={`text-[11px] mt-1 tabular-nums ${resumo.estoqueCritico.length > 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
                 {resumo.estoqueCritico.length > 0
-                  ? `${resumo.estoqueCritico.length} insumo(s) abaixo do mínimo recomendado`
-                  : 'Todos os itens acima do estoque mínimo'}
+                  ? `${resumo.estoqueCritico.length} abaixo do mínimo`
+                  : 'Níveis normais'}
               </div>
             </div>
           </button>
@@ -1127,30 +1046,17 @@ export const HomeDashboardHub: React.FC<{
           <button
             type="button"
             onClick={() => onNavigateTab('cadastros', 'base-geral')}
-            className="p-4 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-3 hover:brightness-110"
-            style={cadastrosTheme.cardBoxStyle}
+            className="p-4 rounded-xl bg-[#11151E] border border-slate-800 hover:border-slate-700 text-left transition-colors cursor-pointer flex flex-col justify-between gap-2.5"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
-                <span
-                  className="w-2 h-2 rounded-full shrink-0"
-                  style={{ backgroundColor: cadastrosTheme.hex }}
-                />
-                <span>Equipe & {cadastrosTheme.label}</span>
-              </span>
-              <span
-                className="px-2 py-0.5 rounded border text-[10px] font-mono font-bold"
-                style={cadastrosTheme.badgeStyle}
-              >
-                Base Unificada
-              </span>
+            <div className="text-xs font-medium text-slate-400">
+              {cadastrosTheme.label} & Equipe
             </div>
             <div>
-              <div className="text-xl sm:text-2xl font-mono font-black text-white tabular-nums">
-                {resumo.usuariosAtivos} Equipe • {resumo.freelancersAtivos} Free
+              <div className="text-xl sm:text-2xl font-mono font-bold text-white tabular-nums">
+                {resumo.usuariosAtivos} equipe · {resumo.freelancersAtivos} free
               </div>
-              <div className="text-[11px] mt-1" style={{ color: cadastrosTheme.hex }}>
-                {resumo.cadastrosTotal} cadastros gerais • {resumo.checklistsCount} checklists ativos
+              <div className="text-[11px] text-slate-400 mt-1 tabular-nums">
+                {resumo.cadastrosTotal} cadastros · {resumo.checklistsCount} checklists
               </div>
             </div>
           </button>

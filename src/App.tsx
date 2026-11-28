@@ -98,18 +98,13 @@ import {
 import {
   AuditLogsTab,
   CMVTab,
-  CadastrosPessoasTab,
   ChecklistsTab,
   ConfigTab,
-  EquipeTab,
   NotificacoesTab,
-  RHTab,
-  SelecaoTab,
-  SetoresTab,
-  UnidadesTab
+  RHTab
 } from './components/OperationalTabsPart2';
-import { CargosTab } from './components/CargosTab';
-import { EmpresasTab, FreelancersTab } from './components/MultiCompanyTabs';
+import { CentralCadastrosHub } from './components/CentralCadastrosHub';
+import { FreelancersTab } from './components/MultiCompanyTabs';
 import { PwaInstallBanner } from './components/PwaInstallBanner';
 import { WhatsAppAiHub } from './components/WhatsAppAiHub';
 import { OfflineSyncCenter } from './components/OfflineSyncCenter';
@@ -117,7 +112,6 @@ import { PdvHibridoTab } from './components/PdvHibridoTab';
 import { RequirePerimeter } from './components/RequirePerimeter';
 import { UrutauLandingPage } from './components/UrutauLandingPage';
 import { CleanModuleShell, HomeDashboardHub, MODULE_CLEAN_GUIDES } from './components/CleanModuleShell';
-import { PersonalWhiteboardCanvas } from './components/PersonalWhiteboardCanvas';
 import { AccessApprovalPanel } from './components/AccessApprovalPanel';
 import {
   LaunchedPcProgram,
@@ -1237,6 +1231,10 @@ export default function App() {
               t !== 'rateio' &&
               t !== 'compras' &&
               t !== 'empresas' &&
+              t !== 'equipe' &&
+              t !== 'unidades' &&
+              t !== 'setores' &&
+              t !== 'cargos' &&
               t !== 'freelancers' &&
               t !== 'selecao' &&
               t !== 'modulos' &&
@@ -3713,74 +3711,57 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setBrandShowcaseOpen(true)}
-                  className="w-full flex flex-col items-center justify-center gap-1 py-1.5 px-2 rounded-lg hover:bg-white/[0.04] transition-colors cursor-pointer group"
-                  title="Personalizar Identidade Visual e Cores da Empresa"
+                  className="w-full flex items-center gap-2.5 py-1.5 px-2 rounded-lg hover:bg-white/[0.04] transition-colors cursor-pointer group"
+                  title="Identidade visual da empresa"
                 >
-                  <div className="flex items-center justify-center gap-1.5">
-                    <SystemSlotImage
-                      slot="topo_painel"
-                      brandConfig={brandConfig}
-                      dynamicLogoUrl={dynamicBranding.logoUrl}
-                      ssePulse={ssePulseActive}
-                      className="w-10 h-8 shrink-0 transition-transform duration-200 group-hover:scale-105"
-                    />
-                    <span
-                      className={`tapiri-orb-turquoise shrink-0 transition-transform duration-300 ${
-                        ssePulseActive ? 'scale-125' : ''
-                      }`}
-                      title="Sincronização em Tempo Real Ativa"
-                    />
-                  </div>
-                  <span className="text-[11px] font-bold tracking-[0.06em] text-slate-100 uppercase leading-tight text-center truncate w-full">
+                  <SystemSlotImage
+                    slot="topo_painel"
+                    brandConfig={brandConfig}
+                    dynamicLogoUrl={dynamicBranding.logoUrl}
+                    ssePulse={ssePulseActive}
+                    className="w-8 h-8 shrink-0"
+                  />
+                  <span className="text-xs font-semibold tracking-wide text-slate-100 truncate text-left flex-1">
                     {brandConfig.companyName ? brandConfig.companyName : 'URUTAU'}
-                  </span>
-                  <span className="text-[9px] font-mono uppercase tracking-wider text-[#10B981]/90 leading-none">
-                    Sentinela da Amazônia
                   </span>
                 </button>
 
-              {erpData.empresas && erpData.empresas.length > 0 && (
-                <div className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-white/[0.03] border border-white/[0.06] min-w-0">
-                  <Building2 className="w-3 h-3 text-emerald-400/80 shrink-0" />
-                  {isSuperAdminUser(currentUser) || isGestorEmpresaUser(currentUser) ? (
+              {(() => {
+                const empresasAcessiveis = (erpData.empresas || []).filter(
+                  (emp) =>
+                    isSuperAdminUser(currentUser) ||
+                    (Array.isArray(currentUser?.empresas_ids) &&
+                      currentUser.empresas_ids.map(Number).includes(Number(emp.id))) ||
+                    Number(selectedEmpresaId) === Number(emp.id)
+                );
+                const mostrarSeletor =
+                  isSuperAdminUser(currentUser) || empresasAcessiveis.length > 1;
+                if (!mostrarSeletor || empresasAcessiveis.length === 0) return null;
+                return (
+                  <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-md bg-white/[0.03] border border-white/[0.06] min-w-0">
+                    <Building2 className="w-3.5 h-3.5 text-emerald-400/80 shrink-0" />
                     <select
                       value={selectedEmpresaId ?? ''}
                       onChange={(e) =>
                         setSelectedEmpresaId(e.target.value ? Number(e.target.value) : null)
                       }
-                      className="!bg-transparent !border-none text-[10px] font-medium text-slate-200 focus:outline-none cursor-pointer truncate w-full !p-0 !shadow-none"
-                      title="Selecionar Empresa / Unidade"
+                      className="!bg-transparent !border-none text-[11px] font-medium text-slate-200 focus:outline-none cursor-pointer truncate w-full !p-0 !shadow-none"
+                      title="Selecionar Empresa"
                     >
                       {isSuperAdminUser(currentUser) && (
                         <option value="" className="bg-[#080D11] text-slate-100">
-                          Rede ({erpData.empresas.length})
+                          Todas ({erpData.empresas.length})
                         </option>
                       )}
-                      {erpData.empresas
-                        .filter(
-                          (emp) =>
-                            isSuperAdminUser(currentUser) ||
-                            (Array.isArray(currentUser?.empresas_ids) &&
-                              currentUser.empresas_ids.map(Number).includes(Number(emp.id))) ||
-                            Number(selectedEmpresaId) === Number(emp.id)
-                        )
-                        .map((emp) => (
-                          <option key={emp.id} value={emp.id} className="bg-[#080D11] text-slate-100">
-                            {emp.nome}
-                          </option>
-                        ))}
+                      {empresasAcessiveis.map((emp) => (
+                        <option key={emp.id} value={emp.id} className="bg-[#080D11] text-slate-100">
+                          {emp.nome}
+                        </option>
+                      ))}
                     </select>
-                  ) : (
-                    <span className="text-[10px] font-medium text-slate-200 truncate">
-                      {erpData.empresas.find(
-                        (e) =>
-                          Number(e.id) ===
-                          Number(selectedEmpresaId || currentUser?.empresas_ids?.[0] || 1)
-                      )?.nome || 'Unidade'}
-                    </span>
-                  )}
-                </div>
-              )}
+                  </div>
+                );
+              })()}
 
               {podeSimularColaboradores && colaboradoresSimulaveis.length > 1 && (
                 <div
@@ -3882,28 +3863,21 @@ export default function App() {
                 </button>
               )}
 
-              <div className="flex items-center gap-1 pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCustomizeMenuMode((prev) => !prev);
-                    if (customizeMenuMode) {
+              {customizeMenuMode && (
+                <div className="flex items-center gap-1 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomizeMenuMode(false);
                       setInlineEditingCatId(null);
                       setInlineEditingTabId(null);
                       setShowNewGroupInline(false);
-                    }
-                  }}
-                  className={`flex-1 py-1 px-2 rounded-md border text-[10px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
-                    customizeMenuMode
-                      ? 'bg-amber-500/20 border-amber-400 text-amber-300'
-                      : 'bg-white/[0.03] hover:bg-white/[0.07] border-white/[0.08] text-slate-300 hover:text-white'
-                  }`}
-                  title="Ativar modo de edição rápida de separadores e menus"
-                >
-                  <Edit3 className="w-3 h-3 shrink-0" />
-                  <span>{customizeMenuMode ? 'Concluir Edição' : 'Editar Menus'}</span>
-                </button>
-                {customizeMenuMode && (
+                    }}
+                    className="flex-1 py-1 px-2 rounded-md border bg-amber-500/20 border-amber-400 text-amber-300 text-[10px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                  >
+                    <Edit3 className="w-3 h-3 shrink-0" />
+                    <span>Concluir Edição</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setShowNewGroupInline((prev) => !prev)}
@@ -3913,8 +3887,8 @@ export default function App() {
                     <FolderPlus className="w-3 h-3 shrink-0" />
                     <span>+ Separador</span>
                   </button>
-                )}
-              </div>
+                </div>
+              )}
 
               {showNewGroupInline && (
                 <div className="p-2 rounded-lg bg-[#0B1217] border border-[#10B981]/40 space-y-1.5">
@@ -4502,9 +4476,7 @@ export default function App() {
           onScroll={(e) => {
             tabScrollMemoryRef.current[activeTab] = e.currentTarget.scrollTop;
           }}
-          className={`flex-1 h-full w-full min-w-0 overflow-y-auto overflow-x-hidden transition-colors duration-300 ${
-            activeTab === 'quadro_branco' ? 'p-2 sm:p-4 pb-10' : 'p-2 sm:p-6 pb-24'
-          } ${
+          className={`flex-1 h-full w-full min-w-0 overflow-y-auto overflow-x-hidden transition-colors duration-300 p-2 sm:p-6 pb-24 ${
             isCurrentTabSystematicAdmin ? 'systematic-admin-main' : 'bg-[#0B0E14]'
           }`}
         >
@@ -4815,19 +4787,19 @@ export default function App() {
                     alertasPanel={<NotificacoesTab {...commonProps} sseEventHistory={sseEvents} />}
                   />
                 )}
-                {activeTab === 'quadro_branco' && (
-                  <div className="w-full min-h-[calc(100vh-11rem)]">
-                    <PersonalWhiteboardCanvas
-                      currentUser={currentUser}
-                      usuarios={Array.isArray(isolatedErpData?.usuarios) ? isolatedErpData.usuarios : []}
-                      accentHex="#10B981"
-                    />
-                  </div>
-                )}
                 {activeTab === 'aprovacoes' && (
                   <AccessApprovalPanel onRefreshErp={fetchAllData} />
                 )}
-                {activeTab === 'empresas' && <EmpresasTab {...commonProps} />}
+                {activeTab === 'empresas' && (
+                  <CentralCadastrosHub
+                    {...commonProps}
+                    initialSection="empresas"
+                    securityGeofenceConfig={securityGeofenceConfig}
+                    onUpdateSecurityGeofenceConfig={handleUpdateSecurityGeofenceConfig}
+                    userGpsLocation={userGpsLocation}
+                    onCalibrateGpsToCoords={handleCalibrateGpsToCoords}
+                  />
+                )}
                 {activeTab === 'freelancers' && <FreelancersTab {...commonProps} />}
                 {activeTab === 'rateio' && <CaixaTab {...commonProps} initialSubArea="rateio" />}
                 {activeTab === 'escalas' && <EscalasTab {...commonProps} />}
@@ -4853,27 +4825,26 @@ export default function App() {
                 {activeTab === 'estoque' && <EstoqueTab {...commonProps} />}
                 {activeTab === 'compras' && <ComprasTab {...commonProps} />}
                 {activeTab === 'cmv' && <CMVTab {...commonProps} />}
-                {activeTab === 'cadastros' && (
-                  <CadastrosPessoasTab {...commonProps} currentUser={currentUser} />
-                )}
-                {activeTab === 'cargos' && <CargosTab {...commonProps} />}
-                {activeTab === 'equipe' && <EquipeTab {...commonProps} />}
-                {activeTab === 'selecao' && (
-                  <RHTab {...commonProps} initialSubView="selecao" />
-                )}
-                {activeTab === 'rh' && (
-                  <RHTab {...commonProps} initialSubView={rhInitialSubView} />
-                )}
-                {activeTab === 'unidades' && (
-                  <UnidadesTab
+                {(activeTab === 'cadastros' ||
+                  activeTab === 'equipe' ||
+                  activeTab === 'unidades' ||
+                  activeTab === 'setores' ||
+                  activeTab === 'cargos') && (
+                  <CentralCadastrosHub
                     {...commonProps}
+                    initialSection={activeTab}
                     securityGeofenceConfig={securityGeofenceConfig}
                     onUpdateSecurityGeofenceConfig={handleUpdateSecurityGeofenceConfig}
                     userGpsLocation={userGpsLocation}
                     onCalibrateGpsToCoords={handleCalibrateGpsToCoords}
                   />
                 )}
-                {activeTab === 'setores' && <SetoresTab {...commonProps} />}
+                {activeTab === 'selecao' && (
+                  <RHTab {...commonProps} initialSubView="selecao" />
+                )}
+                {activeTab === 'rh' && (
+                  <RHTab {...commonProps} initialSubView={rhInitialSubView} />
+                )}
                 {activeTab === 'checklists' && <ChecklistsTab {...commonProps} />}
                 {activeTab === 'notificacoes' && (
                   <NotificacoesTab {...commonProps} sseEventHistory={sseEvents} />

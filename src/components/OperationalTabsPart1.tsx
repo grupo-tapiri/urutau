@@ -1401,15 +1401,7 @@ export function EscalasTab({
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-950 bg-amber-500 hover:bg-amber-400 rounded transition-colors cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Lançar Reforço em Lote / Exceção</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleOpenNew('Lotação Temporária')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 rounded transition-colors cursor-pointer"
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>Alterar Lotação Temporária</span>
+              <span>Lançar Movimento / Exceção</span>
             </button>
           </div>
         </div>
@@ -1738,8 +1730,8 @@ export function EscalasTab({
 
       <FocusFormModal
         open={modalOpen}
-        title="Lançamento de Escala, Reforço em Lote ou Lotação Temporária"
-        subtitle="Selecione um ou múltiplos colaboradores para aplicar a regra com reflexo imediato no Rateio"
+        title="Lançamento de Movimento / Exceção de Escala"
+        subtitle="Selecione a modalidade (Reforço, Lotação Temporária, Folga, Falta ou Atestado) e os colaboradores com reflexo imediato no Rateio"
         onClose={() => setModalOpen(false)}
         onSave={handleSalvarMovimento}
         onArchive={editMovId ? () => handleArquivarMovimento(editMovId) : undefined}
