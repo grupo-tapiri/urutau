@@ -10133,10 +10133,10 @@ export function CadastrosPessoasTab(props: CommonTabProps) {
                 <div
                   key={`${nat}-${item.id}`}
                   onClick={() => abrirModalEdicaoItem(item)}
-                  className={`p-3.5 bg-[#071712] border rounded-xl cursor-pointer transition-all flex flex-col justify-between gap-2.5 ${
+                  className={`p-3.5 bg-[#0E1117] border rounded-lg cursor-pointer transition-colors flex flex-col justify-between gap-2.5 ${
                     ehMinhaContaLogada
-                      ? 'border-[#10B981] ring-1 ring-[#10B981]/40'
-                      : 'border-white/10 hover:border-[#10B981]/50'
+                      ? 'border-emerald-500/60'
+                      : 'border-slate-800/80 hover:border-slate-700'
                   }`}
                 >
                   <div className="flex items-start gap-3">
@@ -10151,66 +10151,61 @@ export function CadastrosPessoasTab(props: CommonTabProps) {
                       }
                       size="md"
                     />
-                    <div className="flex-1 min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center justify-between gap-1.5">
-                        <div className="flex flex-wrap items-center gap-1">
-                          <span
-                            className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded ${
-                              nat === 'EMPRESA' || nat === 'PJ'
-                                ? 'bg-[#F59E0B]/15 text-[#F59E0B] border border-[#F59E0B]/30'
-                                : nat === 'FREELANCER'
-                                ? 'bg-purple-500/15 text-purple-300 border border-purple-500/30'
-                                : 'bg-[#10B981]/15 text-[#10B981] border border-[#10B981]/30'
-                            }`}
-                          >
-                            {subtituloHierarquia ||
-                              (nat === 'EMPRESA'
-                                ? 'EMPRESA'
-                                : nat === 'FREELANCER'
-                                ? 'FREELANCER'
-                                : nat === 'PJ'
-                                ? 'PJ (CNPJ)'
-                                : 'PF (CPF)')}
-                          </span>
-                          {ehMinhaContaLogada && (
-                            <span className="text-[10px] font-mono font-black px-2 py-0.5 rounded bg-[#10B981] text-[#05100C]">
-                              SUA CONTA ATIVA
-                            </span>
-                          )}
-                        </div>
+                    <div className="flex-1 min-w-0 space-y-0.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-sm font-semibold text-white truncate">{item.nome}</div>
                         <span
-                          className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded ${
-                            autorizadoWpp
-                              ? 'bg-[#10B981]/20 text-[#10B981] border border-[#10B981]/40'
-                              : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
+                          className={`text-[11px] shrink-0 ${
+                            autorizadoWpp ? 'text-emerald-400' : 'text-slate-500'
                           }`}
                         >
-                          {autorizadoWpp ? 'Comunidade WPP' : 'Sem Acesso Sistema'}
+                          {autorizadoWpp ? 'Ativo' : 'Sem acesso'}
                         </span>
                       </div>
 
-                      <div className="text-sm font-bold text-white truncate">{item.nome}</div>
-                      {item.cargo_ou_ramo && (
-                        <div className="text-xs text-slate-400 truncate">{item.cargo_ou_ramo}</div>
-                      )}
+                      <div className="text-[11px] text-slate-400 truncate">
+                        <span>
+                          {subtituloHierarquia ||
+                            (nat === 'EMPRESA'
+                              ? 'Empresa'
+                              : nat === 'FREELANCER'
+                              ? 'Freelancer'
+                              : nat === 'PJ'
+                              ? 'PJ'
+                              : 'Pessoa Física')}
+                        </span>
+                        {item.cargo_ou_ramo && (
+                          <>
+                            <span className="mx-1.5 text-slate-600" aria-hidden="true">·</span>
+                            <span>{item.cargo_ou_ramo}</span>
+                          </>
+                        )}
+                        {ehMinhaContaLogada && (
+                          <>
+                            <span className="mx-1.5 text-slate-600" aria-hidden="true">·</span>
+                            <span className="text-emerald-400 font-medium">Você</span>
+                          </>
+                        )}
+                      </div>
+
                       {gestorSuperiorObj && (
-                        <div className="text-[11px] text-amber-300/90">
-                          Gestor Acima: <strong>{gestorSuperiorObj.nome}</strong>
+                        <div className="text-[11px] text-slate-400 truncate">
+                          Gestor: <span className="text-slate-200">{gestorSuperiorObj.nome}</span>
                         </div>
                       )}
                       {!empVinculadaObj && nat !== 'EMPRESA' && (
-                        <div className="text-[11px] text-slate-400">
-                          Vínculo: <strong className="text-slate-200">Independente / Sem Empresa</strong>
+                        <div className="text-[11px] text-slate-500">
+                          Independente
                         </div>
                       )}
                     </div>
                   </div>
 
-                  <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
-                    <span className="text-[#10B981] truncate">
+                  <div className="pt-2 border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="font-mono text-slate-300 truncate tabular-nums">
                       {cleanWpp ? `${wppInfo.formatado || cleanWpp}` : 'Sem WhatsApp'}
                     </span>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-2">
                       {podeSimularEste && usuarioVinculado && (
                         <button
                           type="button"
@@ -10218,9 +10213,9 @@ export function CadastrosPessoasTab(props: CommonTabProps) {
                             e.stopPropagation();
                             onSwitchCurrentUser!(usuarioVinculado);
                           }}
-                          className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500 hover:text-[#05100C] cursor-pointer"
+                          className="text-[11px] font-medium text-amber-400 hover:text-amber-300 cursor-pointer"
                         >
-                          Simular Tela
+                          Simular
                         </button>
                       )}
                       {!ehMinhaContaLogada &&
@@ -10231,7 +10226,7 @@ export function CadastrosPessoasTab(props: CommonTabProps) {
                               e.stopPropagation();
                               handleArchive(Number(item.id));
                             }}
-                            className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/35 hover:bg-rose-500 hover:text-white cursor-pointer"
+                            className="text-[11px] font-medium text-rose-400 hover:text-rose-300 cursor-pointer"
                           >
                             Arquivar
                           </button>
@@ -10340,36 +10335,22 @@ export function CadastrosPessoasTab(props: CommonTabProps) {
                   return (
                     <div
                       key={`emp-hierarquia-${emp.id}`}
-                      className="rounded-2xl bg-[#05100C] border-2 border-[#10B981]/35 overflow-hidden shadow-lg"
+                      className="rounded-xl bg-[#12161F] border border-slate-800 overflow-hidden"
                     >
-                      <div className="p-4 bg-gradient-to-r from-[#071712] via-[#0B231B] to-[#071712] border-b border-[#10B981]/30 flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-xl bg-[#F59E0B]/20 border border-[#F59E0B]/50 flex items-center justify-center text-[#F59E0B] font-black text-sm">
+                      <div className="p-4 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-9 h-9 rounded-lg bg-[#181D28] border border-slate-700 flex items-center justify-center text-slate-300 font-mono font-semibold text-xs shrink-0">
                             PJ
                           </div>
-                          <div>
+                          <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="px-2 py-0.5 rounded bg-[#F59E0B]/20 border border-[#F59E0B]/40 text-[#F59E0B] text-[10px] font-mono font-black uppercase">
-                                EMPRESA / UNIDADE
-                              </span>
-                              <h4 className="text-base font-black text-white">{emp.nome}</h4>
+                              <h4 className="text-sm font-semibold text-white truncate">{emp.nome}</h4>
                               {emp.cnpj && (
-                                <span className="text-xs font-mono text-slate-400">CNPJ: {emp.cnpj}</span>
+                                <span className="text-xs font-mono text-slate-400 tabular-nums">{emp.cnpj}</span>
                               )}
                             </div>
-                            <div className="text-xs text-slate-300 mt-0.5">
-                              {emp.ramo || 'Gastronomia & Eventos'} • {emp.cidade || 'Belém - PA'} •{' '}
-                              <span className="text-[#10B981] font-semibold">
-                                {gestoresEmpresa.length} Gestor(es)
-                              </span>{' '}
-                              •{' '}
-                              <span className="text-purple-300 font-semibold">
-                                {colaboradoresEmpresa.length} Colaborador(es)
-                              </span>{' '}
-                              •{' '}
-                              <span className="text-cyan-300 font-semibold">
-                                {freelancersEmpresa.length} Free(s)
-                              </span>
+                            <div className="text-xs text-slate-400 mt-0.5 tabular-nums">
+                              {emp.ramo || 'Gastronomia'} · {emp.cidade || 'Belém - PA'} · {gestoresEmpresa.length} gestor(es) · {colaboradoresEmpresa.length} colaborador(es) · {freelancersEmpresa.length} freelancer(s)
                             </div>
                           </div>
                         </div>
@@ -10378,9 +10359,9 @@ export function CadastrosPessoasTab(props: CommonTabProps) {
                           <button
                             type="button"
                             onClick={() => abrirModalEdicaoItem(cardEmpresaVirtual)}
-                            className="px-3 py-1.5 rounded-xl bg-[#F59E0B]/20 hover:bg-[#F59E0B]/30 border border-[#F59E0B]/50 text-[#F59E0B] text-xs font-bold cursor-pointer"
+                            className="px-3 py-1.5 rounded-lg bg-[#181D28] hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-medium cursor-pointer"
                           >
-                            Editar Empresa
+                            Editar empresa
                           </button>
                           <button
                             type="button"
@@ -10388,68 +10369,62 @@ export function CadastrosPessoasTab(props: CommonTabProps) {
                               handleOpenNew('colaborador_efetivo', 'PF');
                               setForm((prev) => ({ ...prev, empresa_id: Number(emp.id) }));
                             }}
-                            className="px-3 py-1.5 rounded-xl bg-[#10B981] hover:bg-[#34D399] text-[#05100C] text-xs font-black cursor-pointer"
+                            className="px-3 py-1.5 rounded-lg bg-[#10B981] hover:bg-[#34D399] text-[#05100C] text-xs font-semibold cursor-pointer"
                           >
-                            + Colaborador nesta Empresa
+                            + Colaborador
                           </button>
                         </div>
                       </div>
 
-                      <div className="p-4 space-y-4">
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between border-b border-amber-500/25 pb-1.5">
-                            <span className="text-xs font-black uppercase tracking-wider text-[#F59E0B]">
-                              1º Nível Hierárquico — Gestores &amp; Liderança da Empresa ({gestoresEmpresa.length})
-                            </span>
-                            <span className="text-[10px] font-mono text-slate-400">
-                              Acima dos colaboradores • Gerenciam escalas e equipe
+                      <div className="p-4 space-y-5">
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-between border-b border-slate-800/70 pb-1.5">
+                            <span className="text-xs font-semibold text-slate-200">
+                              Gestores ({gestoresEmpresa.length})
                             </span>
                           </div>
                           {gestoresEmpresa.length === 0 ? (
-                            <div className="p-3 rounded-xl bg-[#071712]/60 border border-white/5 text-xs text-slate-400">
-                              Nenhum gestor vinculado a esta empresa no filtro atual.
+                            <div className="py-2 text-xs text-slate-400">
+                              Nenhum gestor vinculado a esta empresa.
                             </div>
                           ) : (
                             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
                               {gestoresEmpresa.map((g: any) =>
-                                renderCardCadastro(g, 'GESTOR / LIDERANÇA')
+                                renderCardCadastro(g, 'Gestor')
                               )}
                             </div>
                           )}
                         </div>
 
-                        <div className="space-y-2 pl-0 sm:pl-4 border-l-0 sm:border-l-2 border-[#10B981]/30">
-                          <div className="flex items-center justify-between border-b border-emerald-500/20 pb-1.5">
-                            <span className="text-xs font-black uppercase tracking-wider text-[#10B981]">
-                              2º Nível Hierárquico — Colaboradores da Equipe Interna ({colaboradoresEmpresa.length})
-                            </span>
-                            <span className="text-[10px] font-mono text-slate-400">
-                              Subordinados aos gestores da empresa
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-between border-b border-slate-800/70 pb-1.5">
+                            <span className="text-xs font-semibold text-slate-200">
+                              Colaboradores ({colaboradoresEmpresa.length})
                             </span>
                           </div>
                           {colaboradoresEmpresa.length === 0 ? (
-                            <div className="p-3 rounded-xl bg-[#071712]/60 border border-white/5 text-xs text-slate-400">
-                              Nenhum colaborador efetivo vinculado a esta empresa no filtro atual.
+                            <div className="py-2 text-xs text-slate-400">
+                              Nenhum colaborador vinculado a esta empresa.
                             </div>
                           ) : (
                             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
                               {colaboradoresEmpresa.map((col: any) =>
-                                renderCardCadastro(col, 'COLABORADOR DA EMPRESA')
+                                renderCardCadastro(col, 'Colaborador')
                               )}
                             </div>
                           )}
                         </div>
 
                         {freelancersEmpresa.length > 0 && (
-                          <div className="space-y-2 pl-0 sm:pl-4 border-l-0 sm:border-l-2 border-purple-500/30">
-                            <div className="flex items-center justify-between border-b border-purple-500/20 pb-1.5">
-                              <span className="text-xs font-black uppercase tracking-wider text-purple-300">
-                                3º Nível — Freelancers / Diaristas Vinculados à Empresa ({freelancersEmpresa.length})
+                          <div className="space-y-2.5">
+                            <div className="flex items-center justify-between border-b border-slate-800/70 pb-1.5">
+                              <span className="text-xs font-semibold text-slate-200">
+                                Freelancers vinculados ({freelancersEmpresa.length})
                               </span>
                             </div>
                             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
                               {freelancersEmpresa.map((fr: any) =>
-                                renderCardCadastro(fr, 'FREE VINCULADO')
+                                renderCardCadastro(fr, 'Freelancer')
                               )}
                             </div>
                           </div>
@@ -10460,10 +10435,10 @@ export function CadastrosPessoasTab(props: CommonTabProps) {
                 })}
 
                 {gestoresEColabsSemEmpresa.length > 0 && (
-                  <div className="p-4 rounded-2xl bg-[#05100C] border border-emerald-500/30 space-y-3">
-                    <div className="flex items-center justify-between border-b border-white/10 pb-2">
-                      <span className="text-xs font-black uppercase tracking-wider text-emerald-300">
-                        Profissionais &amp; Gestores Sem Empresa Fixa ({gestoresEColabsSemEmpresa.length})
+                  <div className="p-4 rounded-xl bg-[#12161F] border border-slate-800 space-y-3">
+                    <div className="flex items-center justify-between border-b border-slate-800/80 pb-2">
+                      <span className="text-xs font-semibold text-slate-200">
+                        Sem empresa fixa ({gestoresEColabsSemEmpresa.length})
                       </span>
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
@@ -10473,43 +10448,33 @@ export function CadastrosPessoasTab(props: CommonTabProps) {
                 )}
 
                 {freesIndependentes.length > 0 && (
-                  <div className="p-4 rounded-2xl bg-[#05100C] border border-purple-500/35 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-purple-500/20 pb-2">
-                      <div>
-                        <span className="text-xs font-black uppercase tracking-wider text-purple-300">
-                          Banco de Freelancers &amp; Autônomos Independentes ({freesIndependentes.length})
-                        </span>
-                        <p className="text-[11px] text-slate-400">
-                          Profissionais autônomos disponíveis para convocação de diárias (separados do quadro fixo das empresas)
-                        </p>
-                      </div>
+                  <div className="p-4 rounded-xl bg-[#12161F] border border-slate-800 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-2">
+                      <span className="text-xs font-semibold text-slate-200">
+                        Freelancers independentes ({freesIndependentes.length})
+                      </span>
                       <button
                         type="button"
                         onClick={() => handleOpenNew('colaborador_free', 'FREELANCER')}
-                        className="px-3 py-1.5 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 border border-purple-500/40 text-purple-200 text-xs font-bold cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg bg-[#181D28] hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-medium cursor-pointer"
                       >
-                        + Novo Freelancer
+                        + Freelancer
                       </button>
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
                       {freesIndependentes.map((fr: any) =>
-                        renderCardCadastro(fr, 'FREELANCER INDEPENDENTE')
+                        renderCardCadastro(fr, 'Freelancer')
                       )}
                     </div>
                   </div>
                 )}
 
                 {clientesEFornecedores.length > 0 && (
-                  <div className="p-4 rounded-2xl bg-[#05100C] border border-slate-800 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
-                      <div>
-                        <span className="text-xs font-black uppercase tracking-wider text-slate-300">
-                          Clientes de Salão &amp; Fornecedores Externos ({clientesEFornecedores.length})
-                        </span>
-                        <p className="text-[11px] text-slate-400">
-                          Cadastros comerciais externos (sem permissão de login ou comandos no sistema)
-                        </p>
-                      </div>
+                  <div className="p-4 rounded-xl bg-[#12161F] border border-slate-800 space-y-3">
+                    <div className="flex items-center justify-between border-b border-slate-800/80 pb-2">
+                      <span className="text-xs font-semibold text-slate-200">
+                        Clientes e fornecedores ({clientesEFornecedores.length})
+                      </span>
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
                       {clientesEFornecedores.map((cf: any) => renderCardCadastro(cf))}

@@ -5503,7 +5503,7 @@ export function calcularStatusVencimento(dataISO?: string) {
     return { dias, label: ` Vencido (${Math.abs(dias)}d atrás)`, cor: 'text-rose-400 bg-rose-950/40 border-rose-500/60 font-bold', nivel: 'vencido' };
   }
   if (dias === 0) {
-    return { dias, label: ' Vence Hoje!', cor: 'text-rose-400 bg-rose-950/60 border-rose-500 font-bold animate-pulse', nivel: 'critico' };
+    return { dias, label: ' Vence Hoje!', cor: 'text-rose-400 bg-rose-950/60 border-rose-500 font-bold', nivel: 'critico' };
   }
   if (dias <= 7) {
     return { dias, label: ` Vence em ${dias}d`, cor: 'text-amber-400 bg-amber-950/40 border-amber-500/50 font-bold', nivel: 'alerta' };
@@ -6106,9 +6106,8 @@ export function EstoqueTab({ data, onRefresh, showAlert, showConfirm }: CommonTa
         <div className="bg-[#071712] border border-white/10 rounded-xl overflow-hidden">
           <div className="px-4 py-3 border-b border-white/10 bg-[#0A1F17] flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#10B981] animate-pulse" />
-              <h3 className="text-sm font-bold text-white">
-                 Posição de Estoque por Fardo, Lote e Data de Vencimento
+              <h3 className="text-sm font-semibold text-white">
+                Posição de Estoque por Fardo, Lote e Vencimento
               </h3>
             </div>
             <span className="text-[11px] text-slate-400">
