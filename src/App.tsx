@@ -843,7 +843,7 @@ export default function App() {
     sidebarWidth: number;
   }>({
     menuPosition: 'left',
-    menuVisualMode: 'compact',
+    menuVisualMode: 'grid',
     expandAllCategories: true,
     sidebarWidth: 236
   });
@@ -1200,7 +1200,7 @@ export default function App() {
   );
 
   const [menuPosition, setMenuPosition] = useState<'left' | 'bottom'>('left');
-  const [menuVisualMode, setMenuVisualMode] = useState<'grid' | 'dock' | 'compact'>('compact');
+  const [menuVisualMode, setMenuVisualMode] = useState<'grid' | 'dock' | 'compact'>('grid');
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
   const [sidebarWidth, setSidebarWidth] = useState<number>(236);
   const [isResizingSidebar, setIsResizingSidebar] = useState<boolean>(false);
@@ -1450,7 +1450,7 @@ export default function App() {
     }>) => {
       const nextLayout = {
         menuPosition: patch.menuPosition ?? menuPosition,
-        menuVisualMode: patch.menuVisualMode ?? menuVisualMode ?? ('compact' as const),
+        menuVisualMode: patch.menuVisualMode ?? menuVisualMode ?? ('grid' as const),
         expandAllCategories: true,
         sidebarWidth: patch.sidebarWidth ?? sidebarWidth
       };
@@ -1534,7 +1534,7 @@ export default function App() {
       setCategories(masterCats);
       setTabOverrides(masterOverrides);
       setMenuPosition(masterLayout.menuPosition);
-      setMenuVisualMode('compact');
+      setMenuVisualMode('grid');
       setExpandAllCategories(true);
       if (adminMasterBrandRef.current) {
         handleUpdateBrandConfig(adminMasterBrandRef.current, false);
@@ -2488,7 +2488,7 @@ export default function App() {
         const effectiveLayout = userCustomCfg?.layout || adminMasterLayoutRef.current;
         if (effectiveLayout) {
           if (effectiveLayout.menuPosition) setMenuPosition(effectiveLayout.menuPosition);
-          setMenuVisualMode('compact');
+          setMenuVisualMode('grid');
         }
       }
 
@@ -4399,36 +4399,26 @@ export default function App() {
                             };
 
                             if (menuVisualMode === 'grid') {
-                              const adminTab = isAdminExclusiveTab(tabId);
                               return (
                                 <button
                                   key={tabId}
                                   type="button"
                                   {...sharedDragAndHoldProps}
-                                  className={`flex flex-col items-center justify-center gap-1 p-2 rounded-lg text-center transition-colors cursor-pointer relative ${
+                                  className={`flex flex-col items-center justify-center gap-1.5 px-2 py-2.5 rounded-lg text-center transition-colors cursor-pointer relative ${
                                     isDragOverItem ? 'ring-1 ring-amber-400/60' : ''
                                   } ${
                                     isBeingEdited ? 'ring-1 ring-amber-400/60 bg-amber-500/15' : ''
                                   } ${
                                     isActive
-                                      ? adminTab
-                                        ? 'bg-amber-500/15 border border-amber-500/30 text-amber-200'
-                                        : 'amazonia-tab-active'
-                                      : adminTab
-                                      ? 'text-amber-300/80 hover:text-amber-200 hover:bg-amber-500/10'
+                                      ? 'amazonia-tab-active'
                                       : 'amazonia-tab-inactive'
                                   }`}
                                 >
-                                  {adminTab && (
-                                    <span className="px-1 py-0.2 rounded bg-amber-500/15 text-[8px] font-mono font-bold uppercase tracking-wider text-amber-300 leading-tight">
-                                      ADMIN
-                                    </span>
-                                  )}
                                   <TabIconSVG
                                     tab={tabId}
                                     iconName={displayIcon}
-                                    iconColor={displayIconColor}
-                                    className="w-4 h-4 shrink-0"
+                                    iconColor={isActive ? '#10B981' : displayIconColor}
+                                    className="w-6 h-6 shrink-0"
                                   />
                                   <span className="text-[11px] font-medium truncate w-full leading-tight">
                                     {displayLabel}
@@ -5435,32 +5425,23 @@ export default function App() {
                                   key={tabId}
                                   type="button"
                                   {...mobileItemProps}
-                                  className={`flex flex-col items-center justify-center gap-1 p-2.5 rounded-xl text-center transition-all cursor-pointer relative ${
-                                    isDragOverItem ? 'ring-2 ring-amber-400 scale-105' : ''
+                                  className={`flex flex-col items-center justify-center gap-1.5 px-2 py-3 rounded-lg text-center transition-colors cursor-pointer relative ${
+                                    isDragOverItem ? 'ring-1 ring-amber-400' : ''
                                   } ${
-                                    isBeingEdited ? 'ring-2 ring-amber-400 bg-amber-500/20' : ''
+                                    isBeingEdited ? 'ring-1 ring-amber-400 bg-amber-500/15' : ''
                                   } ${
                                     isActive
-                                      ? adminTab
-                                        ? 'bg-[#321222] border-2 border-amber-400 text-amber-100 shadow-md'
-                                        : 'amazonia-tab-active shadow-md'
-                                      : adminTab
-                                      ? 'bg-[#1D0B16]/75 hover:bg-[#2B1020] text-amber-200 border border-amber-500/35'
-                                      : 'bg-black/25 hover:bg-[#113025]/60 text-slate-200 hover:text-white border border-white/8'
+                                      ? 'amazonia-tab-active'
+                                      : 'amazonia-tab-inactive'
                                   }`}
                                 >
-                                  {adminTab && (
-                                    <span className="px-1.5 py-0.2 rounded bg-amber-500/25 border border-amber-400/60 text-[8px] font-mono font-black uppercase text-amber-300">
-                                       ADMIN
-                                    </span>
-                                  )}
                                   <TabIconSVG
                                     tab={tabId}
                                     iconName={displayIcon}
-                                    iconColor={displayIconColor}
-                                    className="w-5 h-5 shrink-0"
+                                    iconColor={isActive ? '#10B981' : displayIconColor}
+                                    className="w-6 h-6 shrink-0"
                                   />
-                                  <span className="text-[11px] font-semibold truncate w-full leading-tight">
+                                  <span className="text-[11px] font-medium truncate w-full leading-tight">
                                     {displayLabel}
                                   </span>
                                 </button>
