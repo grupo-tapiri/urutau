@@ -122,7 +122,6 @@ export function buildRoleProfile(roleInput: string): {
           escopo_colaboradores: 'subordinados',
           modulos: {
             home: { ver: true, editar: true },
-            quadro_branco: { ver: true, editar: true },
             aprovacoes: { ver: true, editar: true },
             pdv: { ver: true, editar: true },
             caixa: { ver: true, editar: true },
@@ -155,7 +154,6 @@ export function buildRoleProfile(roleInput: string): {
           escopo_colaboradores: 'subordinados',
           modulos: {
             home: { ver: true, editar: true },
-            quadro_branco: { ver: true, editar: true },
             rh: { ver: true, editar: true },
             equipe: { ver: true, editar: true },
             cadastros: { ver: true, editar: true },
@@ -179,7 +177,6 @@ export function buildRoleProfile(roleInput: string): {
           escopo_colaboradores: 'subordinados',
           modulos: {
             home: { ver: true, editar: true },
-            quadro_branco: { ver: true, editar: true },
             pdv: { ver: true, editar: true },
             caixa: { ver: true, editar: true },
             reservas: { ver: true, editar: true },
@@ -200,7 +197,6 @@ export function buildRoleProfile(roleInput: string): {
           gerenciar_subordinados: false,
           modulos: {
             home: { ver: true, editar: false },
-            quadro_branco: { ver: true, editar: true },
             pdv: { ver: true, editar: true },
             caixa: { ver: true, editar: true },
             reservas: { ver: true, editar: false },
@@ -219,7 +215,6 @@ export function buildRoleProfile(roleInput: string): {
           gerenciar_subordinados: false,
           modulos: {
             home: { ver: true, editar: false },
-            quadro_branco: { ver: true, editar: true },
             pdv: { ver: true, editar: true },
             reservas: { ver: true, editar: true },
             escalas: { ver: true, editar: false },
@@ -240,7 +235,6 @@ export function buildRoleProfile(roleInput: string): {
           gerenciar_subordinados: false,
           modulos: {
             home: { ver: true, editar: false },
-            quadro_branco: { ver: true, editar: true },
             escalas: { ver: true, editar: false },
             agenda: { ver: true, editar: false },
             checklists: { ver: true, editar: true }

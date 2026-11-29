@@ -61,7 +61,21 @@ export interface PostgresQueryExecutor {
 export function isStagingEnvironment(): boolean {
   const appEnv = String(process.env.APP_ENV || '').trim().toLowerCase();
   const nodeEnv = String(process.env.NODE_ENV || '').trim().toLowerCase();
-  return appEnv === 'staging' || nodeEnv === 'staging';
+  const ambiente = String(process.env.AMBIENTE || '').trim().toLowerCase();
+  if (appEnv === 'staging' || nodeEnv === 'staging' || ambiente === 'staging') {
+    return true;
+  }
+  const dbUrl = String(process.env.DATABASE_URL || '').trim();
+  if (dbUrl) {
+    try {
+      const parsed = new URL(dbUrl);
+      const user = decodeURIComponent(parsed.username || '').toLowerCase();
+      if (user.includes('staging') || user.includes('readonly') || user.includes('read_only')) {
+        return true;
+      }
+    } catch {}
+  }
+  return false;
 }
 
 export function resolveRuntimeEnvironment(): RuntimeEnvironment {

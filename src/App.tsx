@@ -98,25 +98,19 @@ import {
 import {
   AuditLogsTab,
   CMVTab,
-  CadastrosPessoasTab,
   ChecklistsTab,
   ConfigTab,
-  EquipeTab,
   NotificacoesTab,
-  RHTab,
-  SelecaoTab,
-  SetoresTab,
-  UnidadesTab
+  RHTab
 } from './components/OperationalTabsPart2';
-import { CargosTab } from './components/CargosTab';
-import { EmpresasTab, FreelancersTab } from './components/MultiCompanyTabs';
+import { CentralCadastrosHub } from './components/CentralCadastrosHub';
+import { FreelancersTab } from './components/MultiCompanyTabs';
 import { PwaInstallBanner } from './components/PwaInstallBanner';
 import { OfflineSyncCenter } from './components/OfflineSyncCenter';
 import { PdvHibridoTab } from './components/PdvHibridoTab';
 import { RequirePerimeter } from './components/RequirePerimeter';
 import { UrutauLandingPage } from './components/UrutauLandingPage';
 import { CleanModuleShell, HomeDashboardHub, MODULE_CLEAN_GUIDES } from './components/CleanModuleShell';
-import { PersonalWhiteboardCanvas } from './components/PersonalWhiteboardCanvas';
 import { AccessApprovalPanel } from './components/AccessApprovalPanel';
 import {
   LaunchedPcProgram,
@@ -187,6 +181,16 @@ function buildPublicBootstrapErpData(empresasPub: any[] = [], configsPub: any[] 
 export default function App() {
   useEffect(() => {
     document.title = 'Urutau';
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && /whiteboard|quadro_branco|lousa/i.test(k)) {
+          keysToRemove.push(k);
+        }
+      }
+      keysToRemove.forEach((k) => localStorage.removeItem(k));
+    } catch {}
     const observer = new MutationObserver(() => {
       if (document.title !== 'Urutau') {
         document.title = 'Urutau';
@@ -839,7 +843,7 @@ export default function App() {
     sidebarWidth: number;
   }>({
     menuPosition: 'left',
-    menuVisualMode: 'grid',
+    menuVisualMode: 'compact',
     expandAllCategories: true,
     sidebarWidth: 236
   });
@@ -1196,7 +1200,7 @@ export default function App() {
   );
 
   const [menuPosition, setMenuPosition] = useState<'left' | 'bottom'>('left');
-  const [menuVisualMode, setMenuVisualMode] = useState<'grid' | 'dock' | 'compact'>('grid');
+  const [menuVisualMode, setMenuVisualMode] = useState<'grid' | 'dock' | 'compact'>('compact');
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
   const [sidebarWidth, setSidebarWidth] = useState<number>(236);
   const [isResizingSidebar, setIsResizingSidebar] = useState<boolean>(false);
@@ -1223,26 +1227,45 @@ export default function App() {
 
   const normalizeUnifiedCategories = useCallback((rawCats: NavCategory[]): NavCategory[] => {
     if (!Array.isArray(rawCats) || rawCats.length === 0) return DEFAULT_CATEGORIES;
+    const seenTabs = new Set<string>();
+    const blockedTabs = new Set<string>([
+      'rateio',
+      'compras',
+      'empresas',
+      'equipe',
+      'unidades',
+      'setores',
+      'cargos',
+      'freelancers',
+      'selecao',
+      'modulos',
+      'notificacoes',
+      'auditoria',
+      'servidor_ia',
+      'quadro_branco',
+      'whiteboard',
+      'whiteboard_pessoal',
+      'lousa'
+    ]);
     const cleaned: NavCategory[] = rawCats
       .map((c) => {
         const defMatch = DEFAULT_CATEGORIES.find((d) => d.id === c.id);
         const rawTitle = String(c.titulo || defMatch?.titulo || '').replace(/^\d+\.\s*/, '').trim();
+        const filteredAbas = (c.abas || []).filter((t) => {
+          const key = String(t || '').trim();
+          if (!key || blockedTabs.has(key) || /whiteboard|quadro_branco|lousa/i.test(key)) {
+            return false;
+          }
+          if (!(key in DEFAULT_TAB_META)) return false;
+          if (seenTabs.has(key)) return false;
+          seenTabs.add(key);
+          return true;
+        });
         return {
           ...c,
           titulo: rawTitle || defMatch?.titulo || 'Grupo',
-          corSimbolo: c.corSimbolo || defMatch?.corSimbolo || '#10B981',
-          abas: (c.abas || []).filter(
-            (t) =>
-              t !== 'rateio' &&
-              t !== 'compras' &&
-              t !== 'empresas' &&
-              t !== 'freelancers' &&
-              t !== 'selecao' &&
-              t !== 'modulos' &&
-              t !== 'notificacoes' &&
-              t !== 'auditoria' &&
-              t !== 'servidor_ia'
-          )
+          corSimbolo: c.corSimbolo || defMatch?.corSimbolo || '#94A3B8',
+          abas: filteredAbas
         };
       })
       .filter((c) => c.abas.length > 0 || rawCats.length === 1);
@@ -1427,12 +1450,12 @@ export default function App() {
     }>) => {
       const nextLayout = {
         menuPosition: patch.menuPosition ?? menuPosition,
-        menuVisualMode: 'grid' as const,
+        menuVisualMode: patch.menuVisualMode ?? menuVisualMode ?? ('compact' as const),
         expandAllCategories: true,
         sidebarWidth: patch.sidebarWidth ?? sidebarWidth
       };
       if (patch.menuPosition !== undefined) setMenuPosition(patch.menuPosition);
-      setMenuVisualMode('grid');
+      if (patch.menuVisualMode !== undefined) setMenuVisualMode(patch.menuVisualMode);
       setExpandAllCategories(true);
       setCollapsedCategoryIds([]);
       if (patch.sidebarWidth !== undefined) setSidebarWidth(patch.sidebarWidth);
@@ -1511,7 +1534,7 @@ export default function App() {
       setCategories(masterCats);
       setTabOverrides(masterOverrides);
       setMenuPosition(masterLayout.menuPosition);
-      setMenuVisualMode('grid');
+      setMenuVisualMode('compact');
       setExpandAllCategories(true);
       if (adminMasterBrandRef.current) {
         handleUpdateBrandConfig(adminMasterBrandRef.current, false);
@@ -2465,7 +2488,7 @@ export default function App() {
         const effectiveLayout = userCustomCfg?.layout || adminMasterLayoutRef.current;
         if (effectiveLayout) {
           if (effectiveLayout.menuPosition) setMenuPosition(effectiveLayout.menuPosition);
-          setMenuVisualMode('grid');
+          setMenuVisualMode('compact');
         }
       }
 
@@ -2574,6 +2597,15 @@ export default function App() {
       'bot_interno.atualizado'
     ];
 
+    let sseRefreshDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleSseRefresh = () => {
+      if (sseRefreshDebounceTimer) return;
+      sseRefreshDebounceTimer = setTimeout(() => {
+        sseRefreshDebounceTimer = null;
+        fetchAllDataRef.current();
+      }, 600);
+    };
+
     tiposMonitorados.forEach((evtName) => {
       es.addEventListener(evtName, (ev: MessageEvent) => {
         try {
@@ -2598,7 +2630,7 @@ export default function App() {
               }
               setEstadoFechamentoLocal(null);
               setOutroPcCienteContinuar(false);
-              fetchAllDataRef.current();
+              scheduleSseRefresh();
             }
             return;
           }
@@ -2614,7 +2646,7 @@ export default function App() {
           if (evtName !== 'sse.conectado' && evtName !== 'telemetria.registrada') {
             setSsePulseActive(true);
             setTimeout(() => setSsePulseActive(false), 850);
-            fetchAllDataRef.current();
+            scheduleSseRefresh();
           }
         } catch {}
       });
@@ -2633,6 +2665,7 @@ export default function App() {
       .catch(() => {});
 
     return () => {
+      if (sseRefreshDebounceTimer) clearTimeout(sseRefreshDebounceTimer);
       es.close();
     };
   }, [selectedEmpresaId, currentUser?.id, meuPcId, sseApiBase, isUserAuthenticated, isSessionLocked]);
@@ -3418,7 +3451,7 @@ export default function App() {
     return (
       <div className="w-full min-h-screen bg-[#05100C] flex items-center justify-center p-6">
         <div className="flex items-center gap-3 text-[#F8FAFC] font-mono text-sm">
-          <UrutauEmblemSVG className="w-8 h-8 animate-pulse" postura="sentinela" />
+          <UrutauEmblemSVG className="w-8 h-8" postura="sentinela" />
           <span>Carregando...</span>
         </div>
       </div>
@@ -3712,74 +3745,57 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setBrandShowcaseOpen(true)}
-                  className="w-full flex flex-col items-center justify-center gap-1 py-1.5 px-2 rounded-lg hover:bg-white/[0.04] transition-colors cursor-pointer group"
-                  title="Personalizar Identidade Visual e Cores da Empresa"
+                  className="w-full flex items-center gap-2.5 py-1.5 px-2 rounded-lg hover:bg-white/[0.04] transition-colors cursor-pointer group"
+                  title="Identidade visual da empresa"
                 >
-                  <div className="flex items-center justify-center gap-1.5">
-                    <SystemSlotImage
-                      slot="topo_painel"
-                      brandConfig={brandConfig}
-                      dynamicLogoUrl={dynamicBranding.logoUrl}
-                      ssePulse={ssePulseActive}
-                      className="w-10 h-8 shrink-0 transition-transform duration-200 group-hover:scale-105"
-                    />
-                    <span
-                      className={`tapiri-orb-turquoise shrink-0 transition-transform duration-300 ${
-                        ssePulseActive ? 'scale-125' : ''
-                      }`}
-                      title="Sincronização em Tempo Real Ativa"
-                    />
-                  </div>
-                  <span className="text-[11px] font-bold tracking-[0.06em] text-slate-100 uppercase leading-tight text-center truncate w-full">
+                  <SystemSlotImage
+                    slot="topo_painel"
+                    brandConfig={brandConfig}
+                    dynamicLogoUrl={dynamicBranding.logoUrl}
+                    ssePulse={ssePulseActive}
+                    className="w-8 h-8 shrink-0"
+                  />
+                  <span className="text-xs font-semibold tracking-wide text-slate-100 truncate text-left flex-1">
                     {brandConfig.companyName ? brandConfig.companyName : 'URUTAU'}
-                  </span>
-                  <span className="text-[9px] font-mono uppercase tracking-wider text-[#10B981]/90 leading-none">
-                    Sentinela da Amazônia
                   </span>
                 </button>
 
-              {erpData.empresas && erpData.empresas.length > 0 && (
-                <div className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-white/[0.03] border border-white/[0.06] min-w-0">
-                  <Building2 className="w-3 h-3 text-emerald-400/80 shrink-0" />
-                  {isSuperAdminUser(currentUser) || isGestorEmpresaUser(currentUser) ? (
+              {(() => {
+                const empresasAcessiveis = (erpData.empresas || []).filter(
+                  (emp) =>
+                    isSuperAdminUser(currentUser) ||
+                    (Array.isArray(currentUser?.empresas_ids) &&
+                      currentUser.empresas_ids.map(Number).includes(Number(emp.id))) ||
+                    Number(selectedEmpresaId) === Number(emp.id)
+                );
+                const mostrarSeletor =
+                  isSuperAdminUser(currentUser) || empresasAcessiveis.length > 1;
+                if (!mostrarSeletor || empresasAcessiveis.length === 0) return null;
+                return (
+                  <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-md bg-white/[0.03] border border-white/[0.06] min-w-0">
+                    <Building2 className="w-3.5 h-3.5 text-emerald-400/80 shrink-0" />
                     <select
                       value={selectedEmpresaId ?? ''}
                       onChange={(e) =>
                         setSelectedEmpresaId(e.target.value ? Number(e.target.value) : null)
                       }
-                      className="!bg-transparent !border-none text-[10px] font-medium text-slate-200 focus:outline-none cursor-pointer truncate w-full !p-0 !shadow-none"
-                      title="Selecionar Empresa / Unidade"
+                      className="!bg-transparent !border-none text-[11px] font-medium text-slate-200 focus:outline-none cursor-pointer truncate w-full !p-0 !shadow-none"
+                      title="Selecionar Empresa"
                     >
                       {isSuperAdminUser(currentUser) && (
                         <option value="" className="bg-[#080D11] text-slate-100">
-                          Rede ({erpData.empresas.length})
+                          Todas ({erpData.empresas.length})
                         </option>
                       )}
-                      {erpData.empresas
-                        .filter(
-                          (emp) =>
-                            isSuperAdminUser(currentUser) ||
-                            (Array.isArray(currentUser?.empresas_ids) &&
-                              currentUser.empresas_ids.map(Number).includes(Number(emp.id))) ||
-                            Number(selectedEmpresaId) === Number(emp.id)
-                        )
-                        .map((emp) => (
-                          <option key={emp.id} value={emp.id} className="bg-[#080D11] text-slate-100">
-                            {emp.nome}
-                          </option>
-                        ))}
+                      {empresasAcessiveis.map((emp) => (
+                        <option key={emp.id} value={emp.id} className="bg-[#080D11] text-slate-100">
+                          {emp.nome}
+                        </option>
+                      ))}
                     </select>
-                  ) : (
-                    <span className="text-[10px] font-medium text-slate-200 truncate">
-                      {erpData.empresas.find(
-                        (e) =>
-                          Number(e.id) ===
-                          Number(selectedEmpresaId || currentUser?.empresas_ids?.[0] || 1)
-                      )?.nome || 'Unidade'}
-                    </span>
-                  )}
-                </div>
-              )}
+                  </div>
+                );
+              })()}
 
               {podeSimularColaboradores && colaboradoresSimulaveis.length > 1 && (
                 <div
@@ -3881,28 +3897,21 @@ export default function App() {
                 </button>
               )}
 
-              <div className="flex items-center gap-1 pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCustomizeMenuMode((prev) => !prev);
-                    if (customizeMenuMode) {
+              {customizeMenuMode && (
+                <div className="flex items-center gap-1 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomizeMenuMode(false);
                       setInlineEditingCatId(null);
                       setInlineEditingTabId(null);
                       setShowNewGroupInline(false);
-                    }
-                  }}
-                  className={`flex-1 py-1 px-2 rounded-md border text-[10px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
-                    customizeMenuMode
-                      ? 'bg-amber-500/20 border-amber-400 text-amber-300'
-                      : 'bg-white/[0.03] hover:bg-white/[0.07] border-white/[0.08] text-slate-300 hover:text-white'
-                  }`}
-                  title="Ativar modo de edição rápida de separadores e menus"
-                >
-                  <Edit3 className="w-3 h-3 shrink-0" />
-                  <span>{customizeMenuMode ? 'Concluir Edição' : 'Editar Menus'}</span>
-                </button>
-                {customizeMenuMode && (
+                    }}
+                    className="flex-1 py-1 px-2 rounded-md border bg-amber-500/20 border-amber-400 text-amber-300 text-[10px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                  >
+                    <Edit3 className="w-3 h-3 shrink-0" />
+                    <span>Concluir Edição</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setShowNewGroupInline((prev) => !prev)}
@@ -3912,8 +3921,8 @@ export default function App() {
                     <FolderPlus className="w-3 h-3 shrink-0" />
                     <span>+ Separador</span>
                   </button>
-                )}
-              </div>
+                </div>
+              )}
 
               {showNewGroupInline && (
                 <div className="p-2 rounded-lg bg-[#0B1217] border border-[#10B981]/40 space-y-1.5">
@@ -4284,7 +4293,7 @@ export default function App() {
                           onClick={() => toggleSidebarCategory(cat.id)}
                           role="button"
                           aria-expanded={isExpanded}
-                          className="group/cat w-full flex items-center justify-between px-2 py-1.5 border-b border-white/[0.06] text-left text-[10px] font-bold uppercase tracking-wider text-slate-400 hover:text-slate-200 hover:bg-white/[0.03] rounded-t-lg transition-colors select-none cursor-pointer"
+                          className="group/cat w-full flex items-center justify-between px-2 py-1.5 text-left text-[11px] font-medium text-slate-400 hover:text-slate-200 rounded-md transition-colors select-none cursor-pointer"
                           title={isExpanded ? `Recolher ${cleanCatTitle}` : `Expandir ${cleanCatTitle}`}
                         >
                           <div className="flex items-center gap-1.5 min-w-0">
@@ -4293,17 +4302,7 @@ export default function App() {
                                 isExpanded ? 'rotate-90' : ''
                               }`}
                             />
-                            <CategorySymbolSVG
-                              categoryId={cat.id}
-                              colorHex={cat.corSimbolo}
-                              className="w-3.5 h-3.5 shrink-0 opacity-85"
-                            />
                             <span className="truncate">{cleanCatTitle}</span>
-                            {isAdminExclusiveCategory(cat.id) && (
-                              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-[8px] font-mono font-bold uppercase tracking-wider text-amber-300 shrink-0">
-                                ADMIN
-                              </span>
-                            )}
                           </div>
                           <div
                             className={`flex items-center gap-0.5 shrink-0 transition-opacity ${
@@ -4352,7 +4351,7 @@ export default function App() {
                       )}
 
                       {isExpanded && (
-                        <div className="p-1 grid grid-cols-2 gap-1.5">
+                        <div className={menuVisualMode === 'grid' ? 'p-1 grid grid-cols-2 gap-1.5' : 'py-0.5 space-y-0.5'}>
                           {visibleTabs.map((tabId) => {
                             const meta = DEFAULT_TAB_META[tabId];
                             const override = tabOverrides[tabId];
@@ -4438,43 +4437,28 @@ export default function App() {
                               );
                             }
 
-                            const adminTab = isAdminExclusiveTab(tabId);
                             return (
                               <button
                                 key={tabId}
                                 type="button"
                                 {...sharedDragAndHoldProps}
-                                className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-xs transition-colors whitespace-nowrap cursor-pointer ${
+                                className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer ${
                                   isDragOverItem ? 'ring-1 ring-amber-400/60' : ''
                                 } ${
                                   isBeingEdited ? 'ring-1 ring-amber-400/60 bg-amber-500/15' : ''
                                 } ${
                                   isActive
-                                    ? adminTab
-                                      ? 'bg-amber-500/15 border border-amber-500/30 text-amber-200 font-medium'
-                                      : 'amazonia-tab-active'
-                                    : adminTab
-                                    ? 'text-amber-300/80 hover:text-amber-200 hover:bg-amber-500/10'
+                                    ? 'amazonia-tab-active'
                                     : 'amazonia-tab-inactive'
                                 }`}
                               >
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <TabIconSVG
-                                    tab={tabId}
-                                    iconName={displayIcon}
-                                    iconColor={displayIconColor}
-                                    className="w-4 h-4 shrink-0"
-                                  />
-                                  <span className="truncate">{displayLabel}</span>
-                                </div>
-                                <div className="flex items-center gap-1 shrink-0">
-                                  {adminTab && (
-                                    <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-[8px] font-mono font-bold uppercase text-amber-300">
-                                      ADMIN
-                                    </span>
-                                  )}
-                                  {isActive && <span className="tapiri-orb-turquoise" />}
-                                </div>
+                                <TabIconSVG
+                                  tab={tabId}
+                                  iconName={displayIcon}
+                                  iconColor={isActive ? '#10B981' : displayIconColor}
+                                  className="w-4 h-4 shrink-0"
+                                />
+                                <span className="truncate">{displayLabel}</span>
                               </button>
                             );
                           })}
@@ -4501,9 +4485,7 @@ export default function App() {
           onScroll={(e) => {
             tabScrollMemoryRef.current[activeTab] = e.currentTarget.scrollTop;
           }}
-          className={`flex-1 h-full w-full min-w-0 overflow-y-auto overflow-x-hidden transition-colors duration-300 ${
-            activeTab === 'quadro_branco' ? 'p-2 sm:p-4 pb-10' : 'p-2 sm:p-6 pb-24'
-          } ${
+          className={`flex-1 h-full w-full min-w-0 overflow-y-auto overflow-x-hidden transition-colors duration-300 p-2 sm:p-6 pb-24 ${
             isCurrentTabSystematicAdmin ? 'systematic-admin-main' : 'bg-[#0B0E14]'
           }`}
         >
@@ -4533,27 +4515,24 @@ export default function App() {
           )}
 
           {isCurrentTabSystematicAdmin && (
-            <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-[#2D0E1E]/95 via-[#281509]/95 to-[#131128]/95 border border-amber-400/60 flex flex-wrap items-center justify-between gap-2 shadow-xl">
-              <div className="inline-flex items-center gap-2 text-xs font-black uppercase tracking-wider text-amber-300">
+            <div className="mb-4 px-3.5 py-2 rounded-lg bg-[#12161F] border border-amber-500/30 flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-2 text-xs font-medium text-amber-300">
                 <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
-                <span> Ambiente Sistemático • Exclusivo Admin Master</span>
+                <span>Área administrativa · Configurações globais</span>
               </div>
-              <span className="text-[11px] text-amber-100/90 font-medium">
-                Fundo diferenciado de governança ativo: você está alterando parâmetros sistemáticos do ERP / Servidor VPS.
-              </span>
             </div>
           )}
           
           {nivelAcessoLicencaAtiva === 'somente_leitura' && (
-            <div className="mb-4 p-4 rounded-2xl bg-amber-500/15 border-2 border-amber-500/50 flex flex-wrap items-center justify-between gap-3 shadow-lg">
+            <div className="mb-4 p-4 rounded-xl bg-[#12161F] border border-amber-500/40 flex flex-wrap items-center justify-between gap-3">
               <div className="space-y-0.5">
-                <div className="inline-flex items-center gap-2 text-xs font-black uppercase tracking-wider text-amber-300">
+                <div className="inline-flex items-center gap-2 text-xs font-semibold text-amber-300">
                   <Lock className="w-4 h-4 text-amber-400 shrink-0" />
                   <span>
                     Assinatura em Modo Somente Consulta ({empresaAtivaObj?.nome || 'Empresa'})
                   </span>
                 </div>
-                <p className="text-xs text-amber-100/90">
+                <p className="text-xs text-slate-300">
                   O acesso está liberado para visualizar relatórios, consultar histórico e exportar seus dados. Novos cadastros e edições estão pausados até a renovação.
                 </p>
               </div>
@@ -4561,17 +4540,17 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => downloadCompanyAutonomyBackup(empresaAtivaObj?.nome || 'Empresa')}
-                  className="px-3 py-1.5 rounded-xl bg-amber-400 text-slate-950 font-black text-xs cursor-pointer hover:bg-amber-300"
+                  className="px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 font-semibold text-xs cursor-pointer hover:bg-amber-300"
                 >
-                   Baixar Backup dos Dados
+                  Baixar Backup dos Dados
                 </button>
                 {isSuperAdminUser(realOperatorUser) && (
                   <button
                     type="button"
                     onClick={handleQuickRestoreFullLicense}
-                    className="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-black text-xs cursor-pointer hover:bg-emerald-400"
+                    className="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-semibold text-xs cursor-pointer hover:bg-emerald-400"
                   >
-                     Liberar Uso Completo
+                    Liberar Uso Completo
                   </button>
                 )}
               </div>
@@ -4579,14 +4558,14 @@ export default function App() {
           )}
 
           {recuperacaoConcluidaMsg && (
-            <div className="mb-4 p-4 rounded-2xl bg-emerald-500/15 border-2 border-emerald-500/50 flex items-center justify-between gap-3 shadow-lg">
-              <div className="text-xs text-emerald-100 font-semibold leading-relaxed">
+            <div className="mb-4 p-3.5 rounded-xl bg-[#12161F] border border-emerald-500/40 flex items-center justify-between gap-3">
+              <div className="text-xs text-emerald-200 font-medium leading-relaxed">
                 {recuperacaoConcluidaMsg}
               </div>
               <button
                 type="button"
                 onClick={() => setRecuperacaoConcluidaMsg('')}
-                className="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-black text-xs cursor-pointer shrink-0"
+                className="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-semibold text-xs cursor-pointer shrink-0"
               >
                 OK
               </button>
@@ -4814,19 +4793,19 @@ export default function App() {
                     alertasPanel={<NotificacoesTab {...commonProps} sseEventHistory={sseEvents} />}
                   />
                 )}
-                {activeTab === 'quadro_branco' && (
-                  <div className="w-full min-h-[calc(100vh-11rem)]">
-                    <PersonalWhiteboardCanvas
-                      currentUser={currentUser}
-                      usuarios={Array.isArray(isolatedErpData?.usuarios) ? isolatedErpData.usuarios : []}
-                      accentHex="#10B981"
-                    />
-                  </div>
-                )}
                 {activeTab === 'aprovacoes' && (
                   <AccessApprovalPanel onRefreshErp={fetchAllData} />
                 )}
-                {activeTab === 'empresas' && <EmpresasTab {...commonProps} />}
+                {activeTab === 'empresas' && (
+                  <CentralCadastrosHub
+                    {...commonProps}
+                    initialSection="empresas"
+                    securityGeofenceConfig={securityGeofenceConfig}
+                    onUpdateSecurityGeofenceConfig={handleUpdateSecurityGeofenceConfig}
+                    userGpsLocation={userGpsLocation}
+                    onCalibrateGpsToCoords={handleCalibrateGpsToCoords}
+                  />
+                )}
                 {activeTab === 'freelancers' && <FreelancersTab {...commonProps} />}
                 {activeTab === 'rateio' && <CaixaTab {...commonProps} initialSubArea="rateio" />}
                 {activeTab === 'escalas' && <EscalasTab {...commonProps} />}
@@ -4852,27 +4831,26 @@ export default function App() {
                 {activeTab === 'estoque' && <EstoqueTab {...commonProps} />}
                 {activeTab === 'compras' && <ComprasTab {...commonProps} />}
                 {activeTab === 'cmv' && <CMVTab {...commonProps} />}
-                {activeTab === 'cadastros' && (
-                  <CadastrosPessoasTab {...commonProps} currentUser={currentUser} />
-                )}
-                {activeTab === 'cargos' && <CargosTab {...commonProps} />}
-                {activeTab === 'equipe' && <EquipeTab {...commonProps} />}
-                {activeTab === 'selecao' && (
-                  <RHTab {...commonProps} initialSubView="selecao" />
-                )}
-                {activeTab === 'rh' && (
-                  <RHTab {...commonProps} initialSubView={rhInitialSubView} />
-                )}
-                {activeTab === 'unidades' && (
-                  <UnidadesTab
+                {(activeTab === 'cadastros' ||
+                  activeTab === 'equipe' ||
+                  activeTab === 'unidades' ||
+                  activeTab === 'setores' ||
+                  activeTab === 'cargos') && (
+                  <CentralCadastrosHub
                     {...commonProps}
+                    initialSection={activeTab}
                     securityGeofenceConfig={securityGeofenceConfig}
                     onUpdateSecurityGeofenceConfig={handleUpdateSecurityGeofenceConfig}
                     userGpsLocation={userGpsLocation}
                     onCalibrateGpsToCoords={handleCalibrateGpsToCoords}
                   />
                 )}
-                {activeTab === 'setores' && <SetoresTab {...commonProps} />}
+                {activeTab === 'selecao' && (
+                  <RHTab {...commonProps} initialSubView="selecao" />
+                )}
+                {activeTab === 'rh' && (
+                  <RHTab {...commonProps} initialSubView={rhInitialSubView} />
+                )}
                 {activeTab === 'checklists' && <ChecklistsTab {...commonProps} />}
                 {activeTab === 'notificacoes' && (
                   <NotificacoesTab {...commonProps} sseEventHistory={sseEvents} />
@@ -5320,10 +5298,10 @@ export default function App() {
                         e.preventDefault();
                         handleDropOnCategoryHeader(cat.id);
                       }}
-                      className={`rounded-xl border bg-black/20 overflow-hidden transition-all ${
+                      className={`rounded-lg overflow-hidden transition-colors mb-1.5 ${
                         isDragOverThisCat
-                          ? 'border-amber-400 ring-2 ring-amber-400/40'
-                          : 'border-white/10'
+                          ? 'ring-1 ring-amber-400/50 bg-white/[0.03]'
+                          : ''
                       }`}
                     >
                       {inlineEditingCatId === cat.id ? (
@@ -5394,31 +5372,21 @@ export default function App() {
                           onClick={() => toggleSidebarCategory(cat.id)}
                           role="button"
                           aria-expanded={isExpanded}
-                          className="w-full px-3 py-2 bg-[#12161F] border-b border-white/[0.06] flex items-center justify-between text-left text-[11px] font-bold uppercase tracking-wider text-slate-300 select-none cursor-pointer"
+                          className="w-full px-2.5 py-1.5 flex items-center justify-between text-left text-[11px] font-medium text-slate-400 select-none cursor-pointer"
                         >
                           <div className="flex items-center gap-2 min-w-0 flex-1">
                             <ChevronRight
-                              className={`w-3.5 h-3.5 shrink-0 text-slate-400 transition-transform duration-150 ${
+                              className={`w-3.5 h-3.5 shrink-0 text-slate-500 transition-transform duration-150 ${
                                 isExpanded ? 'rotate-90' : ''
                               }`}
                             />
-                            <CategorySymbolSVG
-                              categoryId={cat.id}
-                              colorHex={cat.corSimbolo}
-                              className="w-4 h-4 shrink-0"
-                            />
                             <span className="truncate">{cleanCatTitle}</span>
-                            {isAdminExclusiveCategory(cat.id) && (
-                              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-[8px] font-mono font-bold uppercase text-amber-300 shrink-0">
-                                 ADMIN
-                              </span>
-                            )}
                           </div>
                         </div>
                       )}
 
                       {isExpanded && (
-                        <div className="p-2 grid grid-cols-2 gap-1.5">
+                        <div className={menuVisualMode === 'grid' ? 'p-1.5 grid grid-cols-2 gap-1.5' : 'py-0.5 space-y-0.5'}>
                           {visibleTabs.map((tabId) => {
                             const meta = DEFAULT_TAB_META[tabId];
                             const override = tabOverrides[tabId];
@@ -5504,24 +5472,21 @@ export default function App() {
                                 key={tabId}
                                 type="button"
                                 {...mobileItemProps}
-                                className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-xs min-h-[40px] transition-all cursor-pointer ${
-                                  isDragOverItem ? 'ring-2 ring-amber-400' : ''
+                                className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs min-h-[40px] transition-colors cursor-pointer ${
+                                  isDragOverItem ? 'ring-1 ring-amber-400' : ''
                                 } ${
-                                  isBeingEdited ? 'ring-2 ring-amber-400 bg-amber-500/20' : ''
+                                  isBeingEdited ? 'ring-1 ring-amber-400 bg-amber-500/15' : ''
                                 } ${
                                   isActive ? 'amazonia-tab-active' : 'amazonia-tab-inactive'
                                 }`}
                               >
-                                <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                                  <TabIconSVG
-                                    tab={tabId}
-                                    iconName={displayIcon}
-                                    iconColor={displayIconColor}
-                                    className="w-4 h-4 shrink-0"
-                                  />
-                                  <span className="truncate">{displayLabel}</span>
-                                </div>
-                                {isActive && <span className="tapiri-orb-turquoise shrink-0" />}
+                                <TabIconSVG
+                                  tab={tabId}
+                                  iconName={displayIcon}
+                                  iconColor={isActive ? '#10B981' : displayIconColor}
+                                  className="w-4 h-4 shrink-0"
+                                />
+                                <span className="truncate">{displayLabel}</span>
                               </button>
                             );
                           })}

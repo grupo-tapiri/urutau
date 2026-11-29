@@ -177,12 +177,9 @@ const PUBLIC_API_EXACT_PATHS = new Set<string>([
   '/api/lgpd/google-sheets/opcoes-publicas',
   '/api/erp/vps-codigo-instalacao-zero',
   '/api/webhooks/pagamentos',
-  '/api/waha/webhook',
-  '/api/v50/waha/webhook',
   '/api/system/staging/status',
   '/api/system/staging/reset',
-  '/api/motors/health',
-  '/api/v31/quadro-branco'
+  '/api/motors/health'
 ]);
 
 const PUBLIC_API_PREFIXES = ['/api/storage/signed/'];

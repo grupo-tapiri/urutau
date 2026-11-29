@@ -93,32 +93,19 @@ export interface ModuleCleanGuide {
 
 export const MODULE_CLEAN_GUIDES: Record<TabId, ModuleCleanGuide> = {
   home: {
-    title: 'Início · Painel Operacional',
-    subtitle: 'Indicadores do dia, atalhos rápidos e central de alertas',
+    title: 'Início',
+    subtitle: 'Indicadores do dia, atalhos rápidos e alertas',
     whatItDoes: 'Centraliza os principais números de caixa, salão, reservas, estoque, atalhos e alertas operacionais da empresa.',
     steps: [
-      'Acompanhe o resumo financeiro, salão e estoque em "1. Visão Geral".',
-      'Acesse qualquer módulo com 1 toque em "2. Atalhos Rápidos".',
-      'Consulte alertas e atividades recentes em "3. Alertas & Atividades".'
+      'Acompanhe o resumo financeiro, salão e estoque em "Visão Geral".',
+      'Acesse qualquer módulo com 1 toque em "Atalhos".',
+      'Consulte alertas e atividades recentes em "Alertas".'
     ],
     mode: 'dom_stages',
     subTabs: [
-      { id: 'stage_1', slug: 'visao-geral', label: '1. Visão Geral', shortDesc: 'Indicadores essenciais do dia' },
-      { id: 'stage_2', slug: 'atalhos-setor', label: '2. Atalhos Rápidos', shortDesc: 'Acesso direto aos módulos operacionais' },
-      { id: 'stage_3', slug: 'alertas-lembretes', label: '3. Alertas & Atividades', shortDesc: 'Central de alertas, lembretes e últimos registros' }
-    ]
-  },
-  quadro_branco: {
-    title: 'Quadro Branco Pessoal',
-    subtitle: 'Lousa dedicada em tela cheia para post-its, pinos, cores e organização de turno',
-    whatItDoes: 'Espaço visual dedicado e isolado para cada colaborador organizar tarefas, post-its, pinos e zonas de trabalho sem poluir o painel principal.',
-    steps: [
-      'Adicione post-its, pinos e áreas personalizadas diretamente na lousa.',
-      'Use o zoom, grade e abas para estruturar seu turno de trabalho.'
-    ],
-    mode: 'dom_stages',
-    subTabs: [
-      { id: 'stage_1', slug: 'lousa', label: '1. Lousa em Tela Cheia', shortDesc: 'Quadro branco pessoal interativo' }
+      { id: 'stage_1', slug: 'visao-geral', label: 'Visão Geral', shortDesc: 'Indicadores essenciais do dia' },
+      { id: 'stage_2', slug: 'atalhos-setor', label: 'Atalhos', shortDesc: 'Acesso direto aos módulos operacionais' },
+      { id: 'stage_3', slug: 'alertas-lembretes', label: 'Alertas', shortDesc: 'Central de alertas, lembretes e últimos registros' }
     ]
   },
   aprovacoes: {
@@ -682,83 +669,70 @@ export const CleanModuleShell: React.FC<CleanModuleShellProps> = ({
         showDetailedDescriptions ? 'urutau-show-all-legends' : 'urutau-clean-mode'
       }`}
     >
-      <div className="bg-[#12161F] border border-slate-800 rounded-xl overflow-hidden flex flex-col max-w-full">
-        <div className="px-4 py-3 flex flex-col gap-3">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 min-w-0">
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-col md:flex-row md:items-center gap-1 md:gap-2">
-                <h1 className="text-base sm:text-lg font-semibold text-slate-100 tracking-tight truncate">
-                  {customLabel || guide.title}
-                </h1>
-                <span className="hidden md:inline-block text-slate-600" aria-hidden="true">·</span>
-                <span className="text-xs text-slate-400 line-clamp-2 md:truncate md:max-w-md">
-                  {showTopSubTabs && activeSubTabMeta ? activeSubTabMeta.shortDesc : guide.subtitle}
-                </span>
-              </div>
-            </div>
+      <div className="border-b border-slate-800/80 pb-3 flex flex-col gap-3 max-w-full">
+        <div className="flex items-center justify-between gap-3 min-w-0">
+          <h1 className="text-lg font-semibold text-slate-100 tracking-tight truncate">
+            {customLabel || guide.title}
+          </h1>
 
-            <div className="flex items-center gap-2 w-full md:w-auto shrink-0">
-              <button
-                type="button"
-                onClick={() => setHelpOpen((prev) => !prev)}
-                className={`w-full md:w-auto px-3.5 py-2 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors min-h-[40px] ${
-                  helpOpen
-                    ? 'bg-[#181D28] border-slate-600 text-white'
-                    : 'bg-[#0E1117] border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
-                }`}
-                title="Como usar esta tela passo a passo"
-              >
-                <HelpCircle className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                <span>Como usar</span>
-              </button>
-            </div>
-          </div>
+          <button
+            type="button"
+            onClick={() => setHelpOpen((prev) => !prev)}
+            className={`p-2 rounded-lg border text-xs inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+              helpOpen
+                ? 'bg-[#181D28] border-slate-600 text-white'
+                : 'bg-transparent border-transparent text-slate-400 hover:text-white hover:bg-white/[0.04]'
+            }`}
+            title="Ajuda rápida desta tela"
+            aria-label="Ajuda rápida desta tela"
+          >
+            <HelpCircle className="w-4 h-4 shrink-0" />
+          </button>
+        </div>
 
-          {showTopSubTabs && (
-            <div className="flex flex-col md:flex-row md:flex-wrap items-stretch gap-2 p-1.5 rounded-lg bg-[#0E1117] border border-slate-800 w-full max-w-full">
-              {guide.subTabs.map((sub, idx) => {
-                const isSelected = !showAllStages && selectedStageIndex === idx;
-                return (
-                  <button
-                    key={sub.id}
-                    type="button"
-                    onClick={() => handleSelectStage(idx)}
-                    title={sub.shortDesc}
-                    className={`w-full md:w-auto min-h-[40px] px-3.5 py-2 rounded-md text-xs font-medium flex items-center justify-center text-center leading-tight cursor-pointer transition-colors ${
-                      isSelected
-                        ? 'bg-[#181D28] text-white border border-slate-700'
-                        : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.04]'
-                    }`}
-                  >
-                    <span className="whitespace-nowrap truncate">{sub.label}</span>
-                  </button>
-                );
-              })}
-
-              {guide.mode === 'dom_stages' && detectedSectionCount > 1 && (
+        {showTopSubTabs && (
+          <div className="flex items-center gap-1 overflow-x-auto pb-0.5 w-full max-w-full">
+            {guide.subTabs.map((sub, idx) => {
+              const isSelected = !showAllStages && selectedStageIndex === idx;
+              return (
                 <button
+                  key={sub.id}
                   type="button"
-                  onClick={() => setShowAllStages((prev) => !prev)}
-                  title="Ver todas as seções desta tela na mesma página"
-                  className={`w-full md:w-auto min-h-[40px] px-3.5 py-2 rounded-md text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                    showAllStages
+                  onClick={() => handleSelectStage(idx)}
+                  title={sub.shortDesc}
+                  className={`min-h-[36px] px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    isSelected
                       ? 'bg-[#181D28] text-white border border-slate-700'
                       : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.04]'
                   }`}
                 >
-                  <Layers className="w-3.5 h-3.5 shrink-0" />
-                  <span>Tudo</span>
+                  {sub.label}
                 </button>
-              )}
-            </div>
-          )}
-        </div>
+              );
+            })}
+
+            {guide.mode === 'dom_stages' && detectedSectionCount > 1 && (
+              <button
+                type="button"
+                onClick={() => setShowAllStages((prev) => !prev)}
+                title="Ver todas as seções"
+                className={`min-h-[36px] px-3 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  showAllStages
+                    ? 'bg-[#181D28] text-white border border-slate-700'
+                    : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.04]'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5 shrink-0" />
+                <span>Tudo</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {helpOpen && (
         <div
-          className="bg-[#12161F] border rounded-xl p-4 sm:p-5 shadow-xl space-y-4 animate-fadeIn w-full"
-          style={{ borderColor: `rgba(${activeMenuTheme.rgb}, 0.4)` }}
+          className="bg-[#12161F] border border-slate-800 rounded-xl p-4 sm:p-5 space-y-4 animate-fadeIn w-full"
         >
           <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
             <div className="space-y-1.5 min-w-0 flex-1">
@@ -968,18 +942,16 @@ export const HomeDashboardHub: React.FC<{
                   {(companyName || 'U').trim().charAt(0).toUpperCase() || 'U'}
                 </div>
               )}
-              <div className="space-y-1 min-w-0">
+              <div className="space-y-0.5 min-w-0">
                 <div className="text-xs text-slate-400">
-                  <span>Painel Central</span>
-                  <span className="mx-1.5 text-slate-600" aria-hidden="true">·</span>
-                  <span>{companyName || 'Empresa Ativa'}</span>
+                  {companyName || 'Empresa Ativa'}
                 </div>
-                <h2 className="text-base sm:text-lg font-semibold text-white">
-                  Olá, {currentUser?.nome || 'Operador'} ({currentUser?.cargo || currentUser?.tipo || 'Gestão'})
+                <h2 className="text-base sm:text-lg font-semibold text-white truncate">
+                  Olá, {currentUser?.nome || 'Operador'}
+                  <span className="text-slate-400 font-normal text-xs ml-2">
+                    {currentUser?.cargo || currentUser?.tipo || 'Gestão'}
+                  </span>
                 </h2>
-                <p className="text-xs text-slate-400">
-                  Resumo operacional consolidado do turno atual.
-                </p>
               </div>
             </div>
 
@@ -987,30 +959,23 @@ export const HomeDashboardHub: React.FC<{
               <button
                 type="button"
                 onClick={() => onNavigateTab('pdv', 'mesas-comandas')}
-                className="px-4 py-2 rounded-lg text-xs font-semibold min-h-[38px] cursor-pointer transition-colors bg-[#10B981] hover:bg-[#34D399] text-[#061014] whitespace-nowrap"
+                className="px-4 py-2 rounded-lg text-xs font-semibold min-h-[38px] cursor-pointer transition-colors bg-[#10B981] hover:bg-[#34D399] text-[#061014] whitespace-nowrap shrink-0"
               >
                 Abrir {pdvTheme.label}
               </button>
               <button
                 type="button"
-                onClick={() => onNavigateTab('quadro_branco')}
-                className="px-3.5 py-2 rounded-lg border border-slate-700 bg-[#181D28] hover:bg-slate-800 text-slate-100 text-xs font-medium min-h-[38px] cursor-pointer transition-colors whitespace-nowrap"
-              >
-                Quadro Branco
-              </button>
-              <button
-                type="button"
                 onClick={() => onNavigateTab('reservas', 'mapa-salao')}
-                className="px-3.5 py-2 rounded-lg border border-slate-700 bg-[#181D28] hover:bg-slate-800 text-slate-100 text-xs font-medium min-h-[38px] cursor-pointer transition-colors whitespace-nowrap"
+                className="px-3.5 py-2 rounded-lg border border-slate-700 bg-[#181D28] hover:bg-slate-800 text-slate-100 text-xs font-medium min-h-[38px] cursor-pointer transition-colors whitespace-nowrap shrink-0"
               >
-                Mapa de {reservasTheme.label}
+                {reservasTheme.label}
               </button>
               <button
                 type="button"
                 onClick={() => onNavigateTab('caixa', 'fluxo-turno')}
-                className="px-3.5 py-2 rounded-lg border border-slate-700 bg-[#181D28] hover:bg-slate-800 text-slate-100 text-xs font-medium min-h-[38px] cursor-pointer transition-colors whitespace-nowrap"
+                className="px-3.5 py-2 rounded-lg border border-slate-700 bg-[#181D28] hover:bg-slate-800 text-slate-100 text-xs font-medium min-h-[38px] cursor-pointer transition-colors whitespace-nowrap shrink-0"
               >
-                Fluxo de {caixaTheme.label}
+                {caixaTheme.label}
               </button>
             </div>
           </div>
@@ -1020,31 +985,18 @@ export const HomeDashboardHub: React.FC<{
           <button
             type="button"
             onClick={() => onNavigateTab('caixa', 'fluxo-turno')}
-            className="p-4 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-3 hover:brightness-110"
-            style={caixaTheme.cardBoxStyle}
+            className="p-4 rounded-xl bg-[#11151E] border border-slate-800 hover:border-slate-700 text-left transition-colors cursor-pointer flex flex-col justify-between gap-2.5"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
-                <span
-                  className="w-2 h-2 rounded-full shrink-0"
-                  style={{ backgroundColor: caixaTheme.hex }}
-                />
-                <span>Saldo Líquido em {caixaTheme.label}</span>
-              </span>
-              <span
-                className="px-2 py-0.5 rounded border text-[10px] font-mono font-bold"
-                style={caixaTheme.badgeStyle}
-              >
-                {caixaTheme.label}
-              </span>
+            <div className="text-xs font-medium text-slate-400">
+              Saldo em {caixaTheme.label}
             </div>
             <div>
-              <div className="text-xl sm:text-2xl font-mono font-black text-white tabular-nums">
+              <div className="text-xl sm:text-2xl font-mono font-bold text-white tabular-nums">
                 {formatBRL(resumo.saldoCaixa)}
               </div>
-              <div className="text-[11px] font-mono text-slate-300 mt-1 flex items-center justify-between">
-                <span style={{ color: caixaTheme.hex }}>Entradas: {formatBRL(resumo.entradas)}</span>
-                <span className="text-rose-400">Saídas: {formatBRL(resumo.saidas)}</span>
+              <div className="text-[11px] font-mono text-slate-400 mt-1 flex items-center justify-between tabular-nums">
+                <span className="text-emerald-400">+{formatBRL(resumo.entradas)}</span>
+                <span className="text-rose-400">-{formatBRL(resumo.saidas)}</span>
               </div>
             </div>
           </button>
@@ -1052,30 +1004,17 @@ export const HomeDashboardHub: React.FC<{
           <button
             type="button"
             onClick={() => onNavigateTab('reservas', 'mapa-salao')}
-            className="p-4 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-3 hover:brightness-110"
-            style={reservasTheme.cardBoxStyle}
+            className="p-4 rounded-xl bg-[#11151E] border border-slate-800 hover:border-slate-700 text-left transition-colors cursor-pointer flex flex-col justify-between gap-2.5"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
-                <span
-                  className="w-2 h-2 rounded-full shrink-0"
-                  style={{ backgroundColor: reservasTheme.hex }}
-                />
-                <span>{reservasTheme.label} & Salão</span>
-              </span>
-              <span
-                className="px-2 py-0.5 rounded border text-[10px] font-mono font-bold"
-                style={reservasTheme.badgeStyle}
-              >
-                {resumo.reservasConfirmadas} Confirmadas
-              </span>
+            <div className="text-xs font-medium text-slate-400">
+              {reservasTheme.label}
             </div>
             <div>
-              <div className="text-xl sm:text-2xl font-mono font-black text-white tabular-nums">
-                {resumo.totalReservas} Mesas • {resumo.totalPaxReservas} Pax
+              <div className="text-xl sm:text-2xl font-mono font-bold text-white tabular-nums">
+                {resumo.totalReservas} mesas · {resumo.totalPaxReservas} pax
               </div>
-              <div className="text-[11px] mt-1 font-medium" style={{ color: reservasTheme.hex }}>
-                Toque para abrir {reservasTheme.label} e planta do salão
+              <div className="text-[11px] text-slate-400 mt-1 tabular-nums">
+                {resumo.reservasConfirmadas} confirmadas
               </div>
             </div>
           </button>
@@ -1083,42 +1022,19 @@ export const HomeDashboardHub: React.FC<{
           <button
             type="button"
             onClick={() => onNavigateTab('estoque', 'posicao-estoque')}
-            className="p-4 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-3 hover:brightness-110"
-            style={estoqueTheme.cardBoxStyle}
+            className="p-4 rounded-xl bg-[#11151E] border border-slate-800 hover:border-slate-700 text-left transition-colors cursor-pointer flex flex-col justify-between gap-2.5"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
-                <span
-                  className="w-2 h-2 rounded-full shrink-0"
-                  style={{ backgroundColor: estoqueTheme.hex }}
-                />
-                <span>{estoqueTheme.label} & Insumos</span>
-              </span>
-              <span
-                className="px-2 py-0.5 rounded border text-[10px] font-mono font-bold"
-                style={
-                  resumo.estoqueCritico.length > 0
-                    ? {
-                        backgroundColor: 'rgba(244, 63, 94, 0.2)',
-                        color: '#FDA4AF',
-                        borderColor: 'rgba(244, 63, 94, 0.45)'
-                      }
-                    : estoqueTheme.badgeStyle
-                }
-              >
-                {resumo.estoqueCritico.length > 0
-                  ? `${resumo.estoqueCritico.length} em Alerta`
-                  : `${estoqueTheme.label} Saudável`}
-              </span>
+            <div className="text-xs font-medium text-slate-400">
+              {estoqueTheme.label}
             </div>
             <div>
-              <div className="text-xl sm:text-2xl font-mono font-black text-white tabular-nums">
-                {resumo.totalEstoque} Itens Ativos
+              <div className="text-xl sm:text-2xl font-mono font-bold text-white tabular-nums">
+                {resumo.totalEstoque} itens
               </div>
-              <div className="text-[11px] mt-1" style={{ color: estoqueTheme.hex }}>
+              <div className={`text-[11px] mt-1 tabular-nums ${resumo.estoqueCritico.length > 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
                 {resumo.estoqueCritico.length > 0
-                  ? `${resumo.estoqueCritico.length} insumo(s) abaixo do mínimo recomendado`
-                  : 'Todos os itens acima do estoque mínimo'}
+                  ? `${resumo.estoqueCritico.length} abaixo do mínimo`
+                  : 'Níveis normais'}
               </div>
             </div>
           </button>
@@ -1126,63 +1042,43 @@ export const HomeDashboardHub: React.FC<{
           <button
             type="button"
             onClick={() => onNavigateTab('cadastros', 'base-geral')}
-            className="p-4 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-3 hover:brightness-110"
-            style={cadastrosTheme.cardBoxStyle}
+            className="p-4 rounded-xl bg-[#11151E] border border-slate-800 hover:border-slate-700 text-left transition-colors cursor-pointer flex flex-col justify-between gap-2.5"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
-                <span
-                  className="w-2 h-2 rounded-full shrink-0"
-                  style={{ backgroundColor: cadastrosTheme.hex }}
-                />
-                <span>Equipe & {cadastrosTheme.label}</span>
-              </span>
-              <span
-                className="px-2 py-0.5 rounded border text-[10px] font-mono font-bold"
-                style={cadastrosTheme.badgeStyle}
-              >
-                Base Unificada
-              </span>
+            <div className="text-xs font-medium text-slate-400">
+              {cadastrosTheme.label} & Equipe
             </div>
             <div>
-              <div className="text-xl sm:text-2xl font-mono font-black text-white tabular-nums">
-                {resumo.usuariosAtivos} Equipe • {resumo.freelancersAtivos} Free
+              <div className="text-xl sm:text-2xl font-mono font-bold text-white tabular-nums">
+                {resumo.usuariosAtivos} equipe · {resumo.freelancersAtivos} free
               </div>
-              <div className="text-[11px] mt-1" style={{ color: cadastrosTheme.hex }}>
-                {resumo.cadastrosTotal} cadastros gerais • {resumo.checklistsCount} checklists ativos
+              <div className="text-[11px] text-slate-400 mt-1 tabular-nums">
+                {resumo.cadastrosTotal} cadastros · {resumo.checklistsCount} checklists
               </div>
             </div>
           </button>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <div
-            className="bg-[#112229] border rounded-xl p-4 space-y-3 flex flex-col justify-between"
-            style={caixaTheme.cardBoxStyle}
-          >
+          <div className="bg-[#12161F] border border-slate-800 rounded-xl p-4 flex flex-col justify-between gap-3">
             <div className="space-y-3">
-              <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
-                <h3
-                  className="text-xs font-bold uppercase tracking-wider"
-                  style={{ color: caixaTheme.hex }}
-                >
-                  Últimos Lançamentos • {caixaTheme.label}
+              <div className="flex items-center justify-between border-b border-slate-800/80 pb-2.5">
+                <h3 className="text-xs font-semibold text-slate-200">
+                  Últimos lançamentos · {caixaTheme.label}
                 </h3>
                 <button
                   type="button"
                   onClick={() => onNavigateTab('caixa', 'fluxo-turno')}
-                  className="px-2 py-0.5 rounded border text-[11px] font-bold cursor-pointer"
-                  style={caixaTheme.badgeStyle}
+                  className="text-xs font-medium text-emerald-400 hover:text-emerald-300 cursor-pointer whitespace-nowrap"
                 >
-                  Abrir {caixaTheme.label}
+                  Ver tudo
                 </button>
               </div>
               {resumo.caixaRecentes.length === 0 ? (
-                <div className="p-3 rounded-lg bg-[#081115] text-xs text-slate-400">
+                <div className="py-4 text-xs text-slate-400">
                   Nenhuma movimentação registrada hoje.
                 </div>
               ) : (
-                <div className="space-y-2">
+                <div className="divide-y divide-slate-800/70">
                   {resumo.caixaRecentes.map((c: any) => {
                     const isSaida =
                       String(c?.tipo || '').toLowerCase().includes('sai') ||
@@ -1190,18 +1086,18 @@ export const HomeDashboardHub: React.FC<{
                     return (
                       <div
                         key={c.id}
-                        className="p-2.5 rounded-lg bg-[#081115] border border-white/5 flex items-center justify-between gap-2 text-xs"
+                        className="py-2.5 flex items-center justify-between gap-3 text-xs"
                       >
                         <div className="min-w-0">
-                          <div className="font-semibold text-white truncate">
+                          <div className="font-medium text-slate-100 truncate">
                             {c.descricao || c.categoria || 'Movimento de Caixa'}
                           </div>
-                          <div className="text-[10px] text-slate-400 font-mono">
+                          <div className="text-[11px] text-slate-400">
                             {c.forma_pagamento || c.tipo || 'Operação'}
                           </div>
                         </div>
                         <span
-                          className={`font-mono font-bold shrink-0 tabular-nums ${
+                          className={`font-mono font-semibold shrink-0 tabular-nums ${
                             isSaida ? 'text-rose-400' : 'text-emerald-400'
                           }`}
                         >
@@ -1214,60 +1110,52 @@ export const HomeDashboardHub: React.FC<{
                 </div>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('rateio', 'comissoes')}
-              className="w-full py-2 px-3 rounded-lg border text-xs font-bold cursor-pointer transition-all"
-              style={rateioTheme.softBtnStyle}
-            >
-              Ver {rateioTheme.label} e Comissões
-            </button>
+            <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => onNavigateTab('rateio', 'comissoes')}
+                className="text-xs text-slate-400 hover:text-slate-100 inline-flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                <span>{rateioTheme.label} e comissões</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
-          <div
-            className="bg-[#112229] border rounded-xl p-4 space-y-3 flex flex-col justify-between"
-            style={reservasTheme.cardBoxStyle}
-          >
+          <div className="bg-[#12161F] border border-slate-800 rounded-xl p-4 flex flex-col justify-between gap-3">
             <div className="space-y-3">
-              <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
-                <h3
-                  className="text-xs font-bold uppercase tracking-wider"
-                  style={{ color: reservasTheme.hex }}
-                >
-                  {reservasTheme.label} e Ocupação de Mesas
+              <div className="flex items-center justify-between border-b border-slate-800/80 pb-2.5">
+                <h3 className="text-xs font-semibold text-slate-200">
+                  {reservasTheme.label}
                 </h3>
                 <button
                   type="button"
                   onClick={() => onNavigateTab('reservas', 'lista-reservas')}
-                  className="px-2 py-0.5 rounded border text-[11px] font-bold cursor-pointer"
-                  style={reservasTheme.badgeStyle}
+                  className="text-xs font-medium text-emerald-400 hover:text-emerald-300 cursor-pointer whitespace-nowrap"
                 >
-                  Abrir {reservasTheme.label}
+                  Ver tudo
                 </button>
               </div>
               {resumo.proximasReservas.length === 0 ? (
-                <div className="p-3 rounded-lg bg-[#081115] text-xs text-slate-400">
+                <div className="py-4 text-xs text-slate-400">
                   Nenhuma reserva cadastrada para o período.
                 </div>
               ) : (
-                <div className="space-y-2">
+                <div className="divide-y divide-slate-800/70">
                   {resumo.proximasReservas.map((r: any) => (
                     <div
                       key={r.id}
-                      className="p-2.5 rounded-lg bg-[#081115] border border-white/5 flex items-center justify-between gap-2 text-xs"
+                      className="py-2.5 flex items-center justify-between gap-3 text-xs"
                     >
                       <div className="min-w-0">
-                        <div className="font-semibold text-white truncate">
-                          {r.cliente || 'Cliente'} • {r.area || `Mesa ${r.id}`}
+                        <div className="font-medium text-slate-100 truncate">
+                          {r.cliente || 'Cliente'} · {r.area || `Mesa ${r.id}`}
                         </div>
-                        <div className="text-[10px] text-slate-400 font-mono">
-                          {r.horario || '19:30'} • {r.status || 'Confirmada'}
+                        <div className="text-[11px] text-slate-400 font-mono tabular-nums">
+                          {r.horario || '19:30'} · {r.status || 'Confirmada'}
                         </div>
                       </div>
-                      <span
-                        className="px-2 py-0.5 rounded border font-mono font-bold text-[11px] shrink-0"
-                        style={reservasTheme.badgeStyle}
-                      >
+                      <span className="font-mono text-xs text-slate-300 shrink-0 tabular-nums">
                         {r.pessoas || 4} pax
                       </span>
                     </div>
@@ -1275,197 +1163,164 @@ export const HomeDashboardHub: React.FC<{
                 </div>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('reservas', 'mapa-salao')}
-              className="w-full py-2 px-3 rounded-lg border text-xs font-black cursor-pointer transition-all"
-              style={reservasTheme.solidBtnStyle}
-            >
-              Abrir Mapa de {reservasTheme.label}
-            </button>
+            <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => onNavigateTab('reservas', 'mapa-salao')}
+                className="text-xs text-slate-400 hover:text-slate-100 inline-flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                <span>Abrir mapa do salão</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
-          <div
-            className="bg-[#112229] border rounded-xl p-4 space-y-3 flex flex-col justify-between"
-            style={estoqueTheme.cardBoxStyle}
-          >
+          <div className="bg-[#12161F] border border-slate-800 rounded-xl p-4 flex flex-col justify-between gap-3">
             <div className="space-y-3">
-              <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
-                <h3
-                  className="text-xs font-bold uppercase tracking-wider"
-                  style={{ color: estoqueTheme.hex }}
-                >
-                  Reposição de {estoqueTheme.label} & Alertas
+              <div className="flex items-center justify-between border-b border-slate-800/80 pb-2.5">
+                <h3 className="text-xs font-semibold text-slate-200">
+                  Reposição · {estoqueTheme.label}
                 </h3>
                 <button
                   type="button"
                   onClick={() => onNavigateTab('compras', 'sugestao-compras')}
-                  className="px-2 py-0.5 rounded border text-[11px] font-bold cursor-pointer"
-                  style={comprasTheme.badgeStyle}
+                  className="text-xs font-medium text-emerald-400 hover:text-emerald-300 cursor-pointer whitespace-nowrap"
                 >
                   {comprasTheme.label}
                 </button>
               </div>
               {resumo.estoqueCritico.length === 0 ? (
-                <div className="p-3 rounded-lg bg-[#081115] text-xs text-emerald-300">
-                  Nenhum insumo abaixo do estoque mínimo no momento.
+                <div className="py-4 text-xs text-emerald-400">
+                  Nenhum insumo abaixo do mínimo.
                 </div>
               ) : (
-                <div className="space-y-2">
+                <div className="divide-y divide-slate-800/70">
                   {resumo.estoqueCritico.slice(0, 5).map((it: any) => (
                     <div
                       key={it.id}
-                      className="p-2.5 rounded-lg bg-[#081115] border border-rose-500/30 flex items-center justify-between gap-2 text-xs"
+                      className="py-2.5 flex items-center justify-between gap-3 text-xs"
                     >
                       <div className="min-w-0">
-                        <div className="font-semibold text-white truncate">{it.insumo}</div>
-                        <div className="text-[10px] text-slate-400">
+                        <div className="font-medium text-slate-100 truncate">{it.insumo}</div>
+                        <div className="text-[11px] text-slate-400 font-mono tabular-nums">
                           Mínimo: {it.min} {it.unidade || 'un'}
                         </div>
                       </div>
-                      <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 font-mono font-bold text-[11px] shrink-0">
-                        Atual: {it.qtd} {it.unidade || 'un'}
+                      <span className="font-mono font-semibold text-xs text-rose-400 shrink-0 tabular-nums">
+                        {it.qtd} {it.unidade || 'un'}
                       </span>
                     </div>
                   ))}
                 </div>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('home', 'alertas-lembretes')}
-              className="w-full py-2 px-3 rounded-lg border text-xs font-bold cursor-pointer transition-all"
-              style={auditoriaTheme.softBtnStyle}
-            >
-              Alertas & Lembretes ({resumo.alertasCount} alertas)
-            </button>
+            <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => onNavigateTab('home', 'alertas-lembretes')}
+                className="text-xs text-slate-400 hover:text-slate-100 inline-flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                <span>Alertas e lembretes ({resumo.alertasCount})</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         </div>
 
       </div>
 
-      <div data-clean-stage="1" className="space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div data-clean-stage="1" className="space-y-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {[
             {
-              grupo: '1. Salão, Atendimento e Operação',
-              anchorTab: 'pdv' as TabId,
+              grupo: 'Salão e Atendimento',
               itens: [
                 { tab: 'pdv' as TabId, sub: 'mesas-comandas', titulo: 'PDV, Mesas e Comandas', desc: 'Pedidos no salão, balcão, delivery e impressão térmica' },
-                { tab: 'checklists' as TabId, sub: 'executar', titulo: 'Checklists de Rotina', desc: 'Conferência de abertura, limpeza e fechamento' },
-                { tab: 'chat' as TabId, sub: 'conversas-ativas', titulo: 'Atendimento e Mensagens', desc: 'Mensagens rápidas e histórico de atendimento em tempo real' },
-                { tab: 'reservas' as TabId, sub: 'mapa-salao', titulo: 'Reservas e Mapa do Salão', desc: 'Ocupação ao vivo das mesas e agendamentos de clientes' }
+                { tab: 'checklists' as TabId, sub: 'executar', titulo: 'Checklists de Rotina', desc: 'Abertura, limpeza e fechamento' },
+                { tab: 'chat' as TabId, sub: 'conversas-ativas', titulo: 'Atendimento e Mensagens', desc: 'Mensagens rápidas e atendimento' },
+                { tab: 'reservas' as TabId, sub: 'mapa-salao', titulo: 'Reservas e Mapa do Salão', desc: 'Ocupação ao vivo das mesas e agendamentos' }
               ]
             },
             {
-              grupo: '2. Financeiro, Caixa e Estoque',
-              anchorTab: 'caixa' as TabId,
+              grupo: 'Financeiro e Estoque',
               itens: [
-                { tab: 'caixa' as TabId, sub: 'fluxo-turno', titulo: 'Caixa e Fechamento de Turno', desc: 'Entradas, saídas, sangrias e conferência de turno' },
-                { tab: 'estoque' as TabId, sub: 'posicao-estoque', titulo: 'Estoque e Kardex', desc: 'Controle de insumos, validade e movimentações' },
-                { tab: 'cmv' as TabId, sub: 'fichas-tecnicas', titulo: 'CMV e Fichas Técnicas', desc: 'Custo por prato, margem de lucro e engenharia de cardápio' },
-                { tab: 'portais' as TabId, sub: 'visor-portais', titulo: 'Portais de Delivery e Reservas', desc: 'Acesso simultâneo a portais externos integrados' }
+                { tab: 'caixa' as TabId, sub: 'fluxo-turno', titulo: 'Caixa e Fechamento', desc: 'Entradas, saídas, sangrias e conferência' },
+                { tab: 'estoque' as TabId, sub: 'posicao-estoque', titulo: 'Estoque e Kardex', desc: 'Insumos, validades e movimentações' },
+                { tab: 'cmv' as TabId, sub: 'fichas-tecnicas', titulo: 'CMV e Fichas Técnicas', desc: 'Custo por prato e margem de lucro' },
+                { tab: 'portais' as TabId, sub: 'visor-portais', titulo: 'Portais Externos', desc: 'Acesso rápido a portais integrados' }
               ]
             },
             {
-              grupo: '3. RH, Cadastros e Escalas',
-              anchorTab: 'rh' as TabId,
+              grupo: 'RH, Cadastros e Escalas',
               itens: [
-                { tab: 'rh' as TabId, sub: 'folha-holerite', titulo: 'RH, Ponto GPS e Folha', desc: 'Ponto com cerca geográfica, holerites e seleção de vagas' },
-                { tab: 'cadastros' as TabId, sub: 'base-geral', titulo: 'Cadastros Unificados', desc: 'Colaboradores, gestores, freelancers, clientes e fornecedores' },
-                { tab: 'escalas' as TabId, sub: 'escala-semanal', titulo: 'Escalas e Folgas', desc: 'Grade semanal de turnos e cobertura de folgas' },
-                { tab: 'agenda' as TabId, sub: 'calendario', titulo: 'Agenda Operacional', desc: 'Compromissos, tarefas e cronograma da equipe' }
+                { tab: 'rh' as TabId, sub: 'folha-holerite', titulo: 'RH e Folha', desc: 'Ponto GPS, documentos e seleção' },
+                { tab: 'cadastros' as TabId, sub: 'base-geral', titulo: 'Cadastros Unificados', desc: 'Pessoas, equipe, empresas, unidades e cargos' },
+                { tab: 'escalas' as TabId, sub: 'escala-semanal', titulo: 'Escalas e Folgas', desc: 'Grade semanal de turnos' },
+                { tab: 'agenda' as TabId, sub: 'calendario', titulo: 'Agenda Operacional', desc: 'Compromissos e cronograma da equipe' }
               ]
             },
             {
-              grupo: '4. Estrutura e Administração',
-              anchorTab: 'config' as TabId,
+              grupo: 'Sistema e Governança',
               itens: [
-                { tab: 'equipe' as TabId, sub: 'quadro-equipe', titulo: 'Equipe e Colaboradores', desc: 'Quadro ativo de colaboradores e funções' },
-                { tab: 'unidades' as TabId, sub: 'unidades', titulo: 'Unidades e Setores', desc: 'Lojas, filiais, setores e cargos operacionais' },
-                { tab: 'permissoes' as TabId, sub: 'matriz-acessos', titulo: 'Acessos e Permissões', desc: 'Controle do que cada colaborador pode ver ou editar' },
-                { tab: 'config' as TabId, sub: 'visual-marca', titulo: 'Ajustes, Menus e Logs', desc: 'Personalização de cores, menus, auditoria e backup' }
+                { tab: 'equipe' as TabId, sub: 'quadro-equipe', titulo: 'Equipe e Colaboradores', desc: 'Colaboradores ativos e funções' },
+                { tab: 'unidades' as TabId, sub: 'unidades', titulo: 'Unidades e Setores', desc: 'Lojas, filiais, setores e cargos' },
+                { tab: 'permissoes' as TabId, sub: 'matriz-acessos', titulo: 'Acessos e Permissões', desc: 'Permissões por colaborador' },
+                { tab: 'config' as TabId, sub: 'visual-marca', titulo: 'Ajustes, Menus e Logs', desc: 'Marca, menus, auditoria e backup' }
               ]
             }
-          ].map((bloco) => {
-            const groupTheme = getMenuColorTheme(bloco.anchorTab, tabOverrides);
-            return (
-              <div
-                key={bloco.grupo}
-                className="bg-[#112229] border rounded-xl p-4 space-y-3"
-                style={{ borderColor: `rgba(${groupTheme.rgb}, 0.35)` }}
-              >
-                <h3 className="text-xs font-bold uppercase tracking-wider text-white border-b border-white/10 pb-2">
-                  {bloco.grupo}
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {bloco.itens.map((it) => {
-                    const itemTheme = getMenuColorTheme(it.tab, tabOverrides);
-                    return (
-                      <button
-                        key={`${it.tab}-${it.sub}`}
-                        type="button"
-                        onClick={() => onNavigateTab(it.tab, it.sub)}
-                        className="p-3 rounded-lg border text-left transition-all cursor-pointer flex flex-col justify-between gap-2 hover:brightness-110"
-                        style={itemTheme.cardBoxStyle}
-                      >
-                        <div>
-                          <div className="flex items-center justify-between gap-1.5">
-                            <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                              <span
-                                className="w-2 h-2 rounded-full shrink-0"
-                                style={{ backgroundColor: itemTheme.hex }}
-                              />
-                              <span>{itemTheme.label || it.titulo}</span>
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-slate-300 mt-1 leading-snug">{it.desc}</div>
+          ].map((bloco) => (
+            <div
+              key={bloco.grupo}
+              className="bg-[#12161F] border border-slate-800 rounded-xl p-4 space-y-2"
+            >
+              <h3 className="text-xs font-semibold text-slate-300 border-b border-slate-800/80 pb-2">
+                {bloco.grupo}
+              </h3>
+              <div className="divide-y divide-slate-800/60">
+                {bloco.itens.map((it) => {
+                  const itemTheme = getMenuColorTheme(it.tab, tabOverrides);
+                  return (
+                    <button
+                      key={`${it.tab}-${it.sub}`}
+                      type="button"
+                      onClick={() => onNavigateTab(it.tab, it.sub)}
+                      className="w-full py-2.5 px-2 -mx-2 rounded-lg text-left transition-colors cursor-pointer flex items-center justify-between gap-3 hover:bg-white/[0.04]"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-slate-100 truncate">
+                          {itemTheme.label || it.titulo}
                         </div>
-                        <div
-                          className="text-[10px] font-mono font-bold flex items-center justify-between pt-1"
-                          style={{ color: itemTheme.hex }}
-                        >
-                          <span>Abrir {itemTheme.label}</span>
-                          <ChevronRight className="w-3.5 h-3.5" />
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+                        <div className="text-[11px] text-slate-400 truncate mt-0.5">{it.desc}</div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+                    </button>
+                  );
+                })}
               </div>
-            );
-          })}
+            </div>
+          ))}
         </div>
       </div>
 
-      <div data-clean-stage="2" className="space-y-6">
+      <div data-clean-stage="2" className="space-y-5">
         {alertasPanel}
-        <div
-          className="bg-[#112229] border rounded-xl p-4 sm:p-5 space-y-3"
-          style={auditoriaTheme.cardBoxStyle}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
-            <div>
-              <h3 className="text-sm font-bold text-white">
-                Últimas Atividades Registradas na Empresa
-              </h3>
-              <p className="text-xs text-slate-300">
-                Histórico recente de ações dos operadores e eventos automáticos do sistema.
-              </p>
-            </div>
+        <div className="bg-[#12161F] border border-slate-800 rounded-xl p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
+            <h3 className="text-sm font-semibold text-white">
+              Últimas atividades
+            </h3>
             <button
               type="button"
               onClick={() => onNavigateTab('config', 'logs-auditoria')}
-              className="px-3.5 py-2 rounded-lg border text-xs font-black cursor-pointer"
-              style={auditoriaTheme.solidBtnStyle}
+              className="px-3 py-1.5 rounded-lg bg-[#181D28] hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 cursor-pointer whitespace-nowrap"
             >
-              Ver Logs Completos em Ajustes
+              Ver logs completos
             </button>
           </div>
 
-          <div className="divide-y divide-white/10">
+          <div className="divide-y divide-slate-800/70">
             {resumo.ultimosLogs.length === 0 ? (
-              <div className="p-4 text-xs text-slate-400">
+              <div className="py-4 text-xs text-slate-400">
                 Nenhuma atividade recente registrada.
               </div>
             ) : (
@@ -1475,15 +1330,16 @@ export const HomeDashboardHub: React.FC<{
                   className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
                 >
                   <div className="space-y-0.5 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-white">{log.usuario || 'Sistema'}</span>
-                      <span className="px-2 py-0.5 rounded bg-white/5 text-[#10B981] font-mono text-[10px]">
+                    <div className="flex items-center gap-1.5 text-xs">
+                      <span className="font-medium text-slate-100">{log.usuario || 'Sistema'}</span>
+                      <span className="text-slate-600" aria-hidden="true">·</span>
+                      <span className="text-emerald-400 font-mono text-[11px]">
                         {log.acao}
                       </span>
                     </div>
-                    <div className="text-slate-300 truncate">{log.detalhes}</div>
+                    <div className="text-slate-400 truncate">{log.detalhes}</div>
                   </div>
-                  <div className="text-[11px] font-mono text-slate-400 shrink-0">
+                  <div className="text-[11px] font-mono text-slate-400 shrink-0 tabular-nums">
                     {log.criado_em ? new Date(log.criado_em).toLocaleString('pt-BR') : ''}
                   </div>
                 </div>
