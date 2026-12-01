@@ -84,6 +84,7 @@ import {
   useSyncSystemFavicon,
   useUrutauNightFactor
 } from './components/UrutauShared';
+import { SensitiveChangeConfirmHost } from './components/SensitiveChangeConfirm';
 import {
   AgendaTab,
   CaixaTab,
@@ -3420,9 +3421,6 @@ export default function App() {
     if (isAdminExclusiveTab(tabId)) {
       return isSuperAdminUser(currentUser);
     }
-    if (GESTOR_GOVERNANCE_TABS.includes(tabId)) {
-      return isSuperAdminUser(currentUser) || isGestorEmpresaUser(currentUser);
-    }
     if (tabOverrides[tabId]?.hidden) {
       return false;
     }
@@ -3432,6 +3430,9 @@ export default function App() {
     const modPerm = currentUser?.permissoes_json?.modulos?.[tabId];
     if (modPerm && typeof modPerm.ver === 'boolean') {
       return modPerm.ver;
+    }
+    if (GESTOR_GOVERNANCE_TABS.includes(tabId)) {
+      return isGestorEmpresaUser(currentUser);
     }
     return true;
   };
@@ -4759,6 +4760,12 @@ export default function App() {
                 initialSubTabSlug={activeSubTabSlug}
                 onSubTabChange={(slug) => setActiveSubTabSlug(slug)}
                 tabOverrides={tabOverrides}
+                erpData={{ ...erpData, empresaAtivaId: selectedEmpresaId ?? erpData.empresaAtivaId }}
+                currentUser={currentUser}
+                onRefresh={fetchAllData}
+                onOpenFullPermissions={
+                  canAccessTab('permissoes') ? () => handleSelectTab('permissoes') : undefined
+                }
               >
                 <ModuleIntegrityBoundary
                   key={`motor-boundary-${activeTab}`}
@@ -7627,6 +7634,7 @@ export default function App() {
       )}
 
       {isAuthenticatedAndUnlocked && <UrutauGlobalSelectSystem onRefreshErp={fetchAllData} />}
+      <SensitiveChangeConfirmHost />
     </>
   );
 }

@@ -36,6 +36,11 @@ import {
   TipoConexaoImpressoraPdv
 } from '../types/erp';
 import { offlineSyncEngine, ActiveNetworkTier } from '../services/offlineSyncEngine';
+import {
+  buildFieldDiffs,
+  formatCurrencyBR,
+  requestSensitiveChangeConfirm
+} from './SensitiveChangeConfirm';
 
 export interface PdvHibridoTabProps {
   data: ERPCompleteData;
@@ -731,24 +736,51 @@ export const PdvHibridoTab: React.FC<PdvHibridoTabProps> = ({
       showAlert('Nome obrigatório', 'Informe o nome do produto do cardápio.');
       return;
     }
+    const existing = editProdutoId
+      ? (data.pdvProdutos || []).find((p: any) => Number(p.id) === Number(editProdutoId))
+      : null;
+    const nextPayload = {
+      id: editProdutoId || undefined,
+      codigo: prodCodigo.trim(),
+      nome: prodNome.trim(),
+      categoria: prodCategoria.trim() || 'Salão & Cozinha',
+      preco: Number(String(prodPreco).replace(',', '.') || 0),
+      setor_impressao: prodSetor,
+      estoque_item_id: prodEstoqueId ? Number(prodEstoqueId) : null,
+      qtd_baixa_estoque: Number(String(prodQtdBaixa).replace(',', '.') || 1),
+      disponivel: true,
+      unidade_id: unidadeAtivaId,
+      empresa_id: empresaAtivaId
+    };
+    const diffs = buildFieldDiffs(
+      existing,
+      nextPayload,
+      [
+        { label: 'Produto', getValue: (o: any) => o.nome },
+        { label: 'Código', getValue: (o: any) => o.codigo },
+        { label: 'Categoria', getValue: (o: any) => o.categoria },
+        { label: 'Preço de venda', getValue: (o: any) => o.preco, format: formatCurrencyBR },
+        { label: 'Setor impressão', getValue: (o: any) => o.setor_impressao },
+        { label: 'Baixa estoque', getValue: (o: any) => o.qtd_baixa_estoque }
+      ],
+      { isNewRecord: !existing }
+    );
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: existing ? 'Confirmar alteração de produto/preço' : 'Confirmar inclusão no cardápio',
+      targetName: nextPayload.nome,
+      summary: 'Alterações de preço e ficha técnica refletem imediatamente nas vendas do PDV.',
+      severity: 'normal',
+      changes: diffs,
+      confirmLabel: existing ? 'Salvar alteração' : 'Cadastrar produto'
+    });
+    if (!confirmed) return;
+
     setSalvandoProduto(true);
     try {
       const resp = await fetch('/api/pdv/produtos/salvar', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: editProdutoId || undefined,
-          codigo: prodCodigo.trim(),
-          nome: prodNome.trim(),
-          categoria: prodCategoria.trim() || 'Salão & Cozinha',
-          preco: Number(String(prodPreco).replace(',', '.') || 0),
-          setor_impressao: prodSetor,
-          estoque_item_id: prodEstoqueId ? Number(prodEstoqueId) : null,
-          qtd_baixa_estoque: Number(String(prodQtdBaixa).replace(',', '.') || 1),
-          disponivel: true,
-          unidade_id: unidadeAtivaId,
-          empresa_id: empresaAtivaId
-        })
+        body: JSON.stringify(nextPayload)
       });
       const json = await resp.json();
       if (!resp.ok || !json?.ok) {

@@ -6057,55 +6057,47 @@ export const BUILTIN_SYSTEM_SOUNDS_META: {
 }[] = [
   {
     id: 'urutau_solar',
-    label: 'Urutau Solar (urutau_solar.wav • 0.75s)',
-    resumo: 'Tríade harmônica solar ascendente (840Hz → 1060Hz → 1270Hz) com harmônicos de 2ª oitava',
-    wavFile: '/sons/urutau_solar.wav'
+    label: 'Urutau Solar',
+    resumo: 'Sinal sonoro padrão de evento'
   },
   {
     id: 'urutau_alvorada',
-    label: 'Urutau Alvorada (urutau_alvorada.wav • 0.95s)',
-    resumo: 'Arpejo matinal em Ré Maior (587Hz, 740Hz, 880Hz, 1174Hz) + chamado solar agudo em 1420Hz',
-    wavFile: '/sons/urutau_alvorada.wav'
+    label: 'Urutau Alvorada',
+    resumo: 'Sinal sonoro de acesso'
   },
   {
     id: 'urutau_voo',
-    label: 'Urutau Voo (urutau_voo.wav • 0.35s)',
-    resumo: 'Brisa ascendente contínua de voo (660Hz → 1320Hz) com envelope senoidal suave',
-    wavFile: '/sons/urutau_voo.wav'
+    label: 'Urutau Voo',
+    resumo: 'Sinal sonoro de transição'
   },
   {
     id: 'urutau_pio_alerta',
-    label: 'Urutau Pio de Alerta (urutau_pio_alerta.wav • 0.48s)',
-    resumo: 'Duplo pio descendente de atenção (523Hz → 443Hz e 440Hz → 392Hz)',
-    wavFile: '/sons/urutau_pio_alerta.wav'
+    label: 'Urutau Alerta',
+    resumo: 'Sinal sonoro de atenção'
   },
   {
     id: 'amazonia_marimba',
-    label: 'Amazônia Marimba (amazonia_marimba.wav • 0.55s)',
-    resumo: 'Tríade percussiva de madeira amazônica (784Hz, 1046Hz, 1318Hz) com transiente de 8ª harmônica',
-    wavFile: '/sons/amazonia_marimba.wav'
+    label: 'Amazônia Marimba',
+    resumo: 'Sinal sonoro de alerta operacional'
   },
   {
     id: 'amazonia_igarape',
-    label: 'Amazônia Igarapé (amazonia_igarape.wav • 0.45s)',
-    resumo: 'Duplo borbulhar cristalino de igarapé (920Hz e 1180Hz) para mensagens e chat',
-    wavFile: '/sons/amazonia_igarape.wav'
+    label: 'Amazônia Igarapé',
+    resumo: 'Sinal sonoro de mensagem'
   },
   {
     id: 'amazonia_flauta',
-    label: 'Amazônia Flauta (amazonia_flauta.wav • 0.55s)',
-    resumo: 'Intervalo de quinta justa em flauta nativa (987.77Hz → 1479.98Hz) para salvamentos',
-    wavFile: '/sons/amazonia_flauta.wav'
+    label: 'Amazônia Flauta',
+    resumo: 'Sinal sonoro de salvamento'
   },
   {
     id: 'amazonia_kalimba',
-    label: 'Amazônia Kalimba (amazonia_kalimba.wav • 0.65s)',
-    resumo: 'Arpejo metálico-orgânico de kalimba (659Hz, 830Hz, 987Hz) para notificações',
-    wavFile: '/sons/amazonia_kalimba.wav'
+    label: 'Amazônia Kalimba',
+    resumo: 'Sinal sonoro de notificação'
   },
   {
     id: 'silencioso',
-    label: ' Silencioso (Desativar som neste evento)',
+    label: 'Silencioso (Desativar som neste evento)',
     resumo: 'Não reproduz nenhum som quando este evento ocorrer'
   }
 ];

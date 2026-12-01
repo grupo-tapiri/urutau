@@ -125,3 +125,66 @@ export function evaluatePerimeterAccess(
     allowedRadiusMeters
   };
 }
+
+export interface CoordinateSuspicionResult {
+  suspicious: boolean;
+  reason: string | null;
+}
+
+export function evaluateCoordinateSuspicion(
+  accuracyMeters: number | null | undefined
+): CoordinateSuspicionResult {
+  if (accuracyMeters === null || accuracyMeters === undefined) {
+    return { suspicious: false, reason: null };
+  }
+  const acc = Number(accuracyMeters);
+  if (!Number.isFinite(acc) || acc < 0) {
+    return {
+      suspicious: true,
+      reason: 'Leitura de precisao GPS invalida ou negativa.'
+    };
+  }
+  if (acc === 0) {
+    return {
+      suspicious: true,
+      reason:
+        'Precisao GPS artificialmente perfeita (0m) — padrao tipico de aplicativos Fake GPS.'
+    };
+  }
+  return { suspicious: false, reason: null };
+}
+
+export interface ImpossibleTravelResult {
+  impossible: boolean;
+  distanceKm: number;
+  elapsedSeconds: number;
+  speedKmh: number;
+}
+
+export function evaluateImpossibleTravel(
+  previousPoint: { latitude: number; longitude: number; timestampMs: number },
+  currentPoint: { latitude: number; longitude: number; timestampMs: number },
+  maxAllowedSpeedKmh = 250
+): ImpossibleTravelResult {
+  const distanceMeters = calculateDistanceInMeters(
+    previousPoint.latitude,
+    previousPoint.longitude,
+    currentPoint.latitude,
+    currentPoint.longitude
+  );
+  const distanceKm = Number.isFinite(distanceMeters) ? distanceMeters / 1000 : 0;
+  const elapsedMs = Math.max(1000, currentPoint.timestampMs - previousPoint.timestampMs);
+  const elapsedSeconds = elapsedMs / 1000;
+  const elapsedHours = elapsedSeconds / 3600;
+  const speedKmh = Math.round((distanceKm / elapsedHours) * 10) / 10;
+
+  // Ignore small GPS drift (< 1.5 km) caused by cell-tower switches
+  const impossible = distanceKm >= 1.5 && speedKmh > maxAllowedSpeedKmh;
+  return {
+    impossible,
+    distanceKm,
+    elapsedSeconds,
+    speedKmh
+  };
+}
+

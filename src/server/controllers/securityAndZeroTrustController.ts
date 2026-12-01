@@ -17,11 +17,21 @@ import {
   WebhookAndHardLimitService
 } from '../services/webhookAndHardLimitService.ts';
 import { getBackupSchedulerStatus } from '../services/postgresBackupScheduler.ts';
-import { isUserQuarantined } from '../services/accessApprovalService.ts';
+import {
+  extractClientIp,
+  isUserQuarantined
+} from '../services/accessApprovalService.ts';
 import {
   isValidCoordinatePair,
   normalizeAllowedRadiusMeters
 } from '../../shared/utils/geofencingUtils.ts';
+import {
+  evaluateServerSidePerimeterSecurity,
+  parseStrictBodyOrReject,
+  strictSalvarPerimetroSchema,
+  strictValidarPerimetroSchema,
+  verifyAuditLogChain
+} from '../services/securityHardeningService.ts';
 
 export interface EmpresaPerimeterPayload {
   empresa_id: number;
@@ -29,6 +39,7 @@ export interface EmpresaPerimeterPayload {
   latitude: number | null;
   longitude: number | null;
   allowed_radius_meters: number;
+  allowed_ips: string[];
   configured: boolean;
   setor_id?: number | null;
   setor_nome?: string | null;
@@ -139,6 +150,9 @@ export async function resolveEmpresaPerimeterConfig(params: {
   const effectiveLat = setorLat !== null && setorLon !== null ? setorLat : lat;
   const effectiveLon = setorLat !== null && setorLon !== null ? setorLon : lon;
   const effectiveRadius = setorLat !== null && setorLon !== null && setorRadius !== null ? setorRadius : radius;
+  const allowedIps = Array.isArray(legacyEmp?.allowed_ips)
+    ? legacyEmp.allowed_ips.map((ip: any) => String(ip || '').trim()).filter(Boolean)
+    : [];
 
   return {
     empresa_id: targetEmpresaId,
@@ -146,6 +160,7 @@ export async function resolveEmpresaPerimeterConfig(params: {
     latitude: effectiveLat,
     longitude: effectiveLon,
     allowed_radius_meters: effectiveRadius,
+    allowed_ips: allowedIps,
     configured: isValidCoordinatePair(effectiveLat, effectiveLon),
     setor_id: setorId,
     setor_nome: setorNome,
@@ -298,6 +313,14 @@ export function registerZeroTrustMiddlewareAndRoutes(params: {
   getLegacyDb: () => any;
   saveLegacyDb: () => void;
   backupEncryptionSecret: string;
+  registerAuditLog?: (
+    usuario: string,
+    acao: string,
+    detalhes: string,
+    ip?: string,
+    cargo?: string,
+    extraMeta?: Record<string, any>
+  ) => Promise<any>;
 }): void {
   const {
     app,
@@ -307,7 +330,8 @@ export function registerZeroTrustMiddlewareAndRoutes(params: {
     extractSessionFn,
     getLegacyDb,
     saveLegacyDb,
-    backupEncryptionSecret
+    backupEncryptionSecret,
+    registerAuditLog
   } = params;
 
   app.use('/api', async (req: Request, res: Response, next: NextFunction) => {
@@ -341,6 +365,29 @@ export function registerZeroTrustMiddlewareAndRoutes(params: {
     const matchedLegacyUser = Array.isArray(legacyDbSnapshot?.usuarios)
       ? legacyDbSnapshot.usuarios.find((u: any) => Number(u.id) === Number(sessao.uid))
       : null;
+    if (matchedLegacyUser?.arquivado_legal === true) {
+      res.status(401).json({
+        ok: false,
+        codigo: 'SESSAO_REVOGADA',
+        erro: 'Sua conta foi desativada ou arquivada. Sessao revogada imediatamente.'
+      });
+      return;
+    }
+    if (matchedLegacyUser) {
+      const currentSv = Number(matchedLegacyUser.session_version || 1);
+      const tokenSv = (sessao as any).sv;
+      if (
+        (tokenSv !== undefined && Number(tokenSv) !== currentSv) ||
+        (tokenSv === undefined && currentSv > 1)
+      ) {
+        res.status(401).json({
+          ok: false,
+          codigo: 'SESSAO_REVOGADA',
+          erro: 'Suas credenciais ou permissoes foram alteradas. Faca login novamente.'
+        });
+        return;
+      }
+    }
     if (matchedLegacyUser && isUserQuarantined(matchedLegacyUser)) {
       res.status(403).json({
         ok: false,
@@ -667,7 +714,24 @@ export function registerZeroTrustMiddlewareAndRoutes(params: {
         return;
       }
 
-      const rawEmpresaId = req.body?.empresa_id ?? req.headers['x-empresa-id'] ?? sessao.emp ?? 1;
+      const parsedBody = parseStrictBodyOrReject(
+        strictSalvarPerimetroSchema,
+        req.body,
+        res,
+        (keys) => {
+          void registerAuditLog?.(
+            sessao.nome,
+            'BLOQUEIO_MASS_ASSIGNMENT',
+            `Campos nao permitidos rejeitados em PUT /api/governanca/perimetro: ${keys.join(', ')}`,
+            extractClientIp(req),
+            sessao.cargo,
+            { usuario_id: sessao.uid, id_empresa: sessao.emp }
+          );
+        }
+      );
+      if (!parsedBody) return;
+
+      const rawEmpresaId = parsedBody.empresa_id ?? req.headers['x-empresa-id'] ?? sessao.emp ?? 1;
       const targetEmpresaId = Number(rawEmpresaId);
       if (!Number.isInteger(targetEmpresaId) || targetEmpresaId <= 0) {
         res.status(400).json({ ok: false, erro: 'Identificador de empresa invalido.' });
@@ -682,8 +746,8 @@ export function registerZeroTrustMiddlewareAndRoutes(params: {
         return;
       }
 
-      const rawLat = req.body?.latitude;
-      const rawLon = req.body?.longitude;
+      const rawLat = parsedBody.latitude;
+      const rawLon = parsedBody.longitude;
       const isClearing =
         (rawLat === null || rawLat === undefined || String(rawLat).trim() === '') &&
         (rawLon === null || rawLon === undefined || String(rawLon).trim() === '');
@@ -703,7 +767,7 @@ export function registerZeroTrustMiddlewareAndRoutes(params: {
         longitude = Number(Number(rawLon).toFixed(7));
       }
 
-      const rawRadius = req.body?.allowed_radius_meters;
+      const rawRadius = parsedBody.allowed_radius_meters;
       const parsedRadius = Number(rawRadius ?? 50);
       if (!Number.isFinite(parsedRadius) || parsedRadius < 5 || parsedRadius > 50000) {
         res.status(400).json({
@@ -713,8 +777,11 @@ export function registerZeroTrustMiddlewareAndRoutes(params: {
         return;
       }
       const allowedRadiusMeters = Math.round(parsedRadius);
+      const allowedIps = Array.isArray(parsedBody.allowed_ips)
+        ? Array.from(new Set(parsedBody.allowed_ips.map((ip) => ip.trim()).filter(Boolean)))
+        : undefined;
 
-      const targetSetorId = req.body?.setor_id ? Number(req.body.setor_id) : null;
+      const targetSetorId = parsedBody.setor_id ? Number(parsedBody.setor_id) : null;
       const legacyDb = getLegacyDb();
       const engine = getRepo().getEngine();
 
@@ -767,6 +834,9 @@ export function registerZeroTrustMiddlewareAndRoutes(params: {
           empresaObj.latitude = latitude;
           empresaObj.longitude = longitude;
           empresaObj.allowed_radius_meters = allowedRadiusMeters;
+          if (allowedIps !== undefined) {
+            empresaObj.allowed_ips = allowedIps;
+          }
           saveLegacyDb();
         }
 
@@ -802,6 +872,138 @@ export function registerZeroTrustMiddlewareAndRoutes(params: {
           ? 'Perimetro GPS removido da unidade.'
           : `Perimetro GPS salvo com sucesso (raio de ${allowedRadiusMeters}m).`,
         perimeter: updatedPerimeter
+      });
+    } catch (err) {
+      handleDomainErrorResponse(err, res);
+    }
+  });
+
+  app.post('/api/zero-trust/validar-perimetro', async (req: Request, res: Response) => {
+    try {
+      const sessao = (req as any).urutauAuthSession as AuthenticatedOperatorContext;
+      const clientIp = extractClientIp(req);
+      const parsedBody = parseStrictBodyOrReject(
+        strictValidarPerimetroSchema,
+        req.body,
+        res,
+        (keys) => {
+          void registerAuditLog?.(
+            sessao.nome,
+            'BLOQUEIO_MASS_ASSIGNMENT',
+            `Campos nao permitidos rejeitados em POST /api/zero-trust/validar-perimetro: ${keys.join(', ')}`,
+            clientIp,
+            sessao.cargo,
+            { usuario_id: sessao.uid, id_empresa: sessao.emp }
+          );
+        }
+      );
+      if (!parsedBody) return;
+
+      const targetEmpresaId = Number(parsedBody.empresa_id || sessao.emp || 1);
+      if (!sessao.super && !sessao.emps.includes(targetEmpresaId) && sessao.emp !== targetEmpresaId) {
+        res.status(403).json({
+          ok: false,
+          codigo: 'BOLA_IDOR_BLOQUEADO',
+          erro: 'Acesso negado ao perimetro desta empresa.'
+        });
+        return;
+      }
+
+      const targetSetorId = parsedBody.setor_id ? Number(parsedBody.setor_id) : null;
+      const perimeter = await resolveEmpresaPerimeterConfig({
+        engine: getRepo().getEngine(),
+        legacyDb: getLegacyDb(),
+        empresaId: targetEmpresaId,
+        setorId: targetSetorId
+      });
+
+      const verdict = evaluateServerSidePerimeterSecurity({
+        userId: sessao.uid,
+        empresaId: targetEmpresaId,
+        latitude: parsedBody.latitude,
+        longitude: parsedBody.longitude,
+        accuracyMeters: parsedBody.accuracy_meters,
+        clientIp,
+        perimeter,
+        contingencia4gAprovada: Boolean(parsedBody.contingencia_4g_aprovada)
+      });
+
+      if (verdict.spoofingSuspected || verdict.impossibleTravel || !verdict.ipVerified) {
+        await registerAuditLog?.(
+          sessao.nome,
+          verdict.impossibleTravel ? 'ALERTA_GPS_IMPOSSIBLE_TRAVEL' : 'ALERTA_GPS_SPOOFING_OU_IP',
+          verdict.reasons.join(' | '),
+          clientIp,
+          sessao.cargo,
+          {
+            usuario_id: sessao.uid,
+            id_empresa: targetEmpresaId,
+            latitude: parsedBody.latitude,
+            longitude: parsedBody.longitude,
+            precisao_metros: parsedBody.accuracy_meters ?? null,
+            distancia_empresa_m: verdict.distanceMeters,
+            dentro_empresa: verdict.insidePerimeter
+          }
+        );
+      } else if (parsedBody.contingencia_4g_aprovada && perimeter.allowed_ips.length > 0) {
+        await registerAuditLog?.(
+          sessao.nome,
+          'PERIMETRO_CONTINGENCIA_4G',
+          `Acesso de perimetro autorizado em modo contingencia 4G (IP ${clientIp})`,
+          clientIp,
+          sessao.cargo,
+          {
+            usuario_id: sessao.uid,
+            id_empresa: targetEmpresaId,
+            latitude: parsedBody.latitude,
+            longitude: parsedBody.longitude
+          }
+        );
+      }
+
+      res.status(verdict.allowed ? 200 : 403).json({
+        ok: verdict.allowed,
+        codigo: verdict.impossibleTravel
+          ? 'GPS_IMPOSSIBLE_TRAVEL'
+          : verdict.spoofingSuspected
+          ? 'GPS_SPOOFING_SUSPEITO'
+          : !verdict.ipVerified
+          ? 'IP_UNIDADE_NAO_AUTORIZADO'
+          : !verdict.insidePerimeter
+          ? 'FORA_DO_PERIMETRO_GPS'
+          : 'PERIMETRO_AUTORIZADO',
+        verdict,
+        perimeter
+      });
+    } catch (err) {
+      handleDomainErrorResponse(err, res);
+    }
+  });
+
+  app.get('/api/governanca/auditoria/verificar-cadeia', async (req: Request, res: Response) => {
+    try {
+      const sessao = (req as any).urutauAuthSession as AuthenticatedOperatorContext;
+      const roleLower = `${sessao.cargo} ${sessao.tipo} ${(sessao as any).role || ''}`.toLowerCase();
+      const isAdminOrGestor =
+        sessao.super ||
+        roleLower.includes('admin') ||
+        roleLower.includes('diretor') ||
+        roleLower.includes('gerente') ||
+        roleLower.includes('empres') ||
+        roleLower.includes('company_owner');
+      if (!isAdminOrGestor) {
+        res.status(403).json({
+          ok: false,
+          erro: 'Apenas Administradores e Gestores podem verificar a cadeia criptografica de auditoria.'
+        });
+        return;
+      }
+
+      const legacyDb = getLegacyDb();
+      const report = verifyAuditLogChain(Array.isArray(legacyDb?.audit_logs) ? legacyDb.audit_logs : []);
+      res.json({
+        ok: true,
+        report
       });
     } catch (err) {
       handleDomainErrorResponse(err, res);

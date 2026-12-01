@@ -25,6 +25,11 @@ import {
 import { CommonTabProps } from './OperationalTabsPart1';
 import { Empresa, Freelancer } from '../types/erp';
 import { FocusFormModal, UrutauValidatedCityStateSelector } from './UrutauShared';
+import {
+  buildFieldDiffs,
+  formatCurrencyBR,
+  requestSensitiveChangeConfirm
+} from './SensitiveChangeConfirm';
 
 const DIAS_SEMANA_NOMES = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
@@ -237,33 +242,62 @@ export function Kvm2GoogleSheetsPersistentDbSection({
     }
   };
 
-  const handleOffloadEmpresa = (emp: any) => {
-    showConfirm(
-      `Descarregar "${emp.nome}" para o Google Sheets?`,
-      `Isto salvará todos os lançamentos operacionais de "${emp.nome}" no cofre persistente do Google Sheets (e em cápsula Gzip ultra-leve) e liberará espaço no HD da sua VPS KVM2. Você pode recarregar os dados a qualquer momento com 1 clique.`,
-      async () => {
-        setLoadingAction(`offload_${emp.id}`);
-        try {
-          const r = await fetch('/api/erp/kvm2-offload-empresa', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ empresa_id: emp.id })
-          });
-          const json = await r.json();
-          if (!r.ok) throw new Error(json.erro || 'Erro ao descarregar empresa');
-          await carregarStatusKvm2();
-          await onRefresh();
-          showAlert('Espaço Liberado na VPS KVM2', json.mensagem);
-        } catch (e: any) {
-          showAlert('Erro ao Hibernar Empresa', e.message);
-        } finally {
-          setLoadingAction(null);
+  const handleOffloadEmpresa = async (emp: any) => {
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: 'Confirmar hibernação de empresa para Google Sheets',
+      targetName: emp.nome,
+      summary:
+        'Os dados operacionais serão salvos no Google Sheets e em cápsula compactada, liberando espaço no servidor principal.',
+      severity: 'warning',
+      changes: [
+        {
+          label: 'Armazenamento ativo',
+          before: 'Servidor VPS KVM2 (Ativo)',
+          after: 'Google Sheets + Cápsula (Hibernado)',
+          tone: 'revoke'
         }
-      }
-    );
+      ],
+      confirmLabel: 'Hibernar empresa'
+    });
+    if (!confirmed) return;
+
+    setLoadingAction(`offload_${emp.id}`);
+    try {
+      const r = await fetch('/api/erp/kvm2-offload-empresa', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ empresa_id: emp.id })
+      });
+      const json = await r.json();
+      if (!r.ok) throw new Error(json.erro || 'Erro ao descarregar empresa');
+      await carregarStatusKvm2();
+      await onRefresh();
+      showAlert('Espaço Liberado na VPS KVM2', json.mensagem);
+    } catch (e: any) {
+      showAlert('Erro ao Hibernar Empresa', e.message);
+    } finally {
+      setLoadingAction(null);
+    }
   };
 
   const handleHidratarEmpresa = async (empresaId?: number, nome?: string) => {
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: 'Confirmar restauração de dados do Google Sheets',
+      targetName: nome || 'Todas as empresas',
+      summary: 'Os registros do Google Sheets serão restaurados para a memória operacional ativa.',
+      severity: 'warning',
+      changes: [
+        {
+          label: 'Estado dos dados',
+          before: 'Hibernado / Nuvem',
+          after: 'Memória ativa na VPS KVM2',
+          tone: 'grant'
+        }
+      ],
+      confirmLabel: 'Restaurar dados'
+    });
+    if (!confirmed) return;
+
     setLoadingAction(empresaId ? `hydrate_${empresaId}` : 'hydrate_all');
     try {
       const r = await fetch('/api/erp/kvm2-hidratar-empresa', {
@@ -773,6 +807,30 @@ export function EmpresasTab({
     emp: Empresa,
     novoNivel: 'uso_completo' | 'somente_leitura' | 'somente_download'
   ) => {
+    const mapLabel = {
+      uso_completo: 'Uso Completo (Ativo)',
+      somente_leitura: 'Somente Leitura',
+      somente_download: 'Somente Download (Bloqueio Operacional)'
+    };
+    const nivelAtual = (emp.nivel_acesso_licenca || 'uso_completo') as keyof typeof mapLabel;
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: 'Confirmar alteração de licença da empresa',
+      targetName: emp.nome,
+      summary:
+        'A alteração afeta imediatamente todos os usuários vinculados a esta empresa na Web, Celular e Desktop.',
+      severity: novoNivel === 'uso_completo' ? 'warning' : 'danger',
+      changes: [
+        {
+          label: 'Nível de licença',
+          before: mapLabel[nivelAtual] || String(nivelAtual),
+          after: mapLabel[novoNivel],
+          tone: novoNivel === 'uso_completo' ? 'grant' : 'danger'
+        }
+      ],
+      confirmLabel: 'Aplicar licença'
+    });
+    if (!confirmed) return;
+
     setChangingLicencaId(emp.id);
     try {
       const res = await fetch('/api/erp/empresas/alterar-licenca', {
@@ -786,11 +844,6 @@ export function EmpresasTab({
       const json = await res.json();
       if (!res.ok) throw new Error(json.erro || 'Falha ao atualizar acesso da empresa');
       await onRefresh();
-      const mapLabel = {
-        uso_completo: 'Uso Completo Liberado (Ativo)',
-        somente_leitura: 'Apenas Acessar/Visualizar os Dados (Somente Leitura)',
-        somente_download: 'Apenas Baixar os Dados (Bloqueio Operacional)'
-      };
       showAlert(
         'Controle Manual de Assinatura Atualizado',
         `A empresa "${emp.nome}" agora está no modo: ${mapLabel[novoNivel]}. A regra já está valendo imediatamente na Web, Celular e no Urutau.exe.`
@@ -807,6 +860,33 @@ export function EmpresasTab({
       showAlert('Campo Obrigatório', 'Informe a razão social ou nome fantasia da empresa.');
       return;
     }
+    const existing = form.id
+      ? (data.empresas || []).find((e: any) => Number(e.id) === Number(form.id))
+      : null;
+    const diffs = buildFieldDiffs(
+      existing,
+      form,
+      [
+        { label: 'Nome / Razão Social', getValue: (o: any) => o.nome },
+        { label: 'CNPJ', getValue: (o: any) => o.cnpj },
+        { label: 'Subdomínio', getValue: (o: any) => o.subdominio },
+        { label: 'Cidade', getValue: (o: any) => o.cidade },
+        { label: 'Ramo', getValue: (o: any) => o.ramo },
+        { label: 'Licença', getValue: (o: any) => o.nivel_acesso_licenca || 'uso_completo' },
+        { label: 'Teto diária', getValue: (o: any) => o.diaria_teto, format: formatCurrencyBR }
+      ],
+      { isNewRecord: !existing }
+    );
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: existing ? 'Confirmar edição de empresa' : 'Confirmar cadastro de nova empresa',
+      targetName: form.nome.trim(),
+      summary: 'Verifique os dados cadastrais e de licença antes de gravar.',
+      severity: 'warning',
+      changes: diffs,
+      confirmLabel: existing ? 'Salvar empresa' : 'Cadastrar empresa'
+    });
+    if (!confirmed) return;
+
     try {
       const res = await fetch('/api/v50/empresas/salvar', {
         method: 'POST',

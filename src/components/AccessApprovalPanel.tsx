@@ -10,6 +10,7 @@ import {
   Users,
   X
 } from 'lucide-react';
+import { requestSensitiveChangeConfirm } from './SensitiveChangeConfirm';
 
 interface ApprovalUserRow {
   id: number;
@@ -153,6 +154,24 @@ export const AccessApprovalPanel: React.FC<{
       setFeedback({ type: 'err', text: 'Selecione uma empresa para vincular este usuário.' });
       return;
     }
+    const companyLabel = companies.find((c) => c.id === companyId)?.nome || `Empresa #${companyId}`;
+    const roleLabel =
+      [...ROLE_OPTIONS_MASTER].find((r) => r.value === role)?.label || role;
+
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: 'Confirmar aprovação de acesso',
+      targetName: `${user.nome}${user.email ? ` · ${user.email}` : ''}`,
+      summary: 'O usuário passará a ter acesso ativo ao sistema com o perfil e empresa definidos abaixo.',
+      severity: 'warning',
+      changes: [
+        { label: 'Status da conta', before: 'Aguardando aprovação', after: 'Aprovado e ativo', tone: 'grant' },
+        { label: 'Empresa vinculada', before: getCompanyName(user.empresas_ids), after: companyLabel, tone: 'grant' },
+        { label: 'Perfil de acesso', before: user.role || 'Pendente', after: roleLabel, tone: 'grant' }
+      ],
+      confirmLabel: 'Confirmar aprovação'
+    });
+    if (!confirmed) return;
+
     setBusyUserId(user.id);
     setFeedback(null);
     try {
@@ -180,6 +199,18 @@ export const AccessApprovalPanel: React.FC<{
   };
 
   const handleReject = async (user: ApprovalUserRow) => {
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: 'Confirmar recusa de solicitação',
+      targetName: `${user.nome}${user.email ? ` · ${user.email}` : ''}`,
+      summary: 'A solicitação de acesso será recusada e o usuário permanecerá bloqueado.',
+      severity: 'danger',
+      changes: [
+        { label: 'Status da conta', before: 'Aguardando aprovação', after: 'Recusado / Bloqueado', tone: 'danger' }
+      ],
+      confirmLabel: 'Confirmar recusa'
+    });
+    if (!confirmed) return;
+
     setBusyUserId(user.id);
     setFeedback(null);
     try {
@@ -217,6 +248,26 @@ export const AccessApprovalPanel: React.FC<{
       setFeedback({ type: 'err', text: 'Selecione a empresa de destino.' });
       return;
     }
+    const companyLabel =
+      companies.find((c) => c.id === targetCompanyId)?.nome || `Empresa #${targetCompanyId}`;
+    const roleLabel =
+      [...ROLE_OPTIONS_MASTER].find((r) => r.value === inviteRole)?.label || inviteRole;
+
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: 'Confirmar criação de novo acesso',
+      targetName: inviteNome.trim(),
+      summary: 'Uma nova conta com login ativo será criada imediatamente no sistema.',
+      severity: 'warning',
+      changes: [
+        { label: 'Nome', before: 'Novo cadastro', after: inviteNome.trim(), tone: 'grant' },
+        { label: 'E-mail', before: 'Novo cadastro', after: inviteEmail.trim() || 'Não informado', tone: 'grant' },
+        { label: 'Empresa', before: 'Novo cadastro', after: companyLabel, tone: 'grant' },
+        { label: 'Perfil', before: 'Novo cadastro', after: roleLabel, tone: 'grant' }
+      ],
+      confirmLabel: 'Criar acesso'
+    });
+    if (!confirmed) return;
+
     setInviteSubmitting(true);
     setFeedback(null);
     try {

@@ -46,6 +46,12 @@ import { CommonTabProps } from './OperationalTabsPart1';
 import { ZeroTrustGovernancePanel } from './ZeroTrustGovernancePanel';
 import { DynamicBrandingUploadPanel } from './DynamicBrandingUploadPanel';
 import {
+  buildFieldDiffs,
+  formatCurrencyBR,
+  requestSensitiveChangeConfirm,
+  SensitiveChangeDiffItem
+} from './SensitiveChangeConfirm';
+import {
   BrandIdentityConfig,
   CustomTabOverride,
   DEFAULT_CATEGORIES,
@@ -193,6 +199,32 @@ export function CMVTab({ data, onRefresh, showAlert, showConfirm }: CommonTabPro
       : 0;
 
   const handleSave = async () => {
+    const existing = form.id
+      ? (data.cmv || []).find((c: any) => Number(c.id) === Number(form.id))
+      : null;
+    const diffs = buildFieldDiffs(
+      existing,
+      { ...form, custo_insumos: cmvCalculado },
+      [
+        { label: 'Data apuração', getValue: (o: any) => o.data },
+        { label: 'Estoque inicial', getValue: (o: any) => o.estoque_inicial, format: formatCurrencyBR },
+        { label: 'Compras período', getValue: (o: any) => o.compras_periodo, format: formatCurrencyBR },
+        { label: 'Estoque final', getValue: (o: any) => o.estoque_final, format: formatCurrencyBR },
+        { label: 'Faturamento', getValue: (o: any) => o.faturamento, format: formatCurrencyBR },
+        { label: 'CMV calculado', getValue: (o: any) => o.custo_insumos, format: formatCurrencyBR }
+      ],
+      { isNewRecord: !existing }
+    );
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: existing ? 'Confirmar edição de CMV' : 'Confirmar gravação de apuração de CMV',
+      targetName: `Data ${form.data} · ${percCalculado.toFixed(1)}% sobre faturamento`,
+      summary: 'Revise os valores de estoque e faturamento antes de gravar o CMV.',
+      severity: 'normal',
+      changes: diffs,
+      confirmLabel: 'Confirmar CMV'
+    });
+    if (!confirmed) return;
+
     try {
       const res = await fetch('/api/v20/cmv/salvar', {
         method: 'POST',
@@ -211,16 +243,32 @@ export function CMVTab({ data, onRefresh, showAlert, showConfirm }: CommonTabPro
     }
   };
 
-  const handleArchive = (id: number) => {
-    showConfirm('Arquivar Apuração de CMV', 'Confirma o arquivamento lógico deste registro de CMV?', async () => {
-      await fetch('/api/erp/arquivar-generico', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, tabelaAlvo: 'erp_cmv' })
-      });
-      setModalOpen(false);
-      await onRefresh();
+  const handleArchive = async (id: number) => {
+    const existing = (data.cmv || []).find((c: any) => Number(c.id) === Number(id));
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: 'Confirmar arquivamento de apuração de CMV',
+      targetName: existing?.data ? `Apuração ${existing.data}` : `Registro #${id}`,
+      summary: 'O registro deixará de aparecer nos relatórios ativos de CMV.',
+      severity: 'danger',
+      changes: [
+        {
+          label: 'Registro CMV',
+          before: existing ? `${existing.data} · ${formatCurrencyBR(existing.custo_insumos)}` : 'Ativo',
+          after: 'Arquivado',
+          tone: 'danger'
+        }
+      ],
+      confirmLabel: 'Arquivar CMV'
     });
+    if (!confirmed) return;
+
+    await fetch('/api/erp/arquivar-generico', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, tabelaAlvo: 'erp_cmv' })
+    });
+    setModalOpen(false);
+    await onRefresh();
   };
 
   return (
@@ -721,6 +769,80 @@ export function EquipeTab({
             ? Boolean(form.permissoes.mudar_aparencia)
             : isGestorTipo
       };
+
+      const existing = form.id
+        ? (data.usuarios || []).find((u: any) => Number(u.id) === Number(form.id))
+        : null;
+      const nomeGestor = (gid: any) =>
+        (data.usuarios || []).find((u: any) => Number(u.id) === Number(gid))?.nome || 'Sem gestor';
+      const nomesEmpresas = (ids: any) => {
+        const arr = Array.isArray(ids) ? ids.map(Number) : [];
+        if (arr.length === 0) return 'Não definida';
+        return arr
+          .map((eid) => (data.empresas || []).find((e: any) => Number(e.id) === eid)?.nome || `#${eid}`)
+          .join(', ');
+      };
+
+      const diffs = buildFieldDiffs(
+        existing,
+        {
+          ...form,
+          gestor_id: form.gestor_id ? Number(form.gestor_id) : null,
+          empresas_ids: Array.isArray(form.empresas_ids) ? form.empresas_ids.map(Number) : [1],
+          permissoes_json: permissoesAtualizadas
+        },
+        [
+          { label: 'Nome', getValue: (o: any) => o.nome },
+          { label: 'Perfil / Tipo', getValue: (o: any) => o.tipo },
+          { label: 'Cargo', getValue: (o: any) => o.cargo },
+          { label: 'E-mail', getValue: (o: any) => o.email },
+          { label: 'Salário / Remuneração', getValue: (o: any) => o.salario, format: formatCurrencyBR },
+          { label: 'Gestor direto', getValue: (o: any) => nomeGestor(o.gestor_id) },
+          { label: 'Empresas vinculadas', getValue: (o: any) => nomesEmpresas(o.empresas_ids) },
+          {
+            label: 'Gerenciar subordinados',
+            getValue: (o: any) => Boolean(o.permissoes_json?.gerenciar_subordinados)
+          },
+          {
+            label: 'Senha de acesso',
+            getValue: (o: any) => (o.senha && String(o.senha).trim() ? 'Nova senha definida' : 'Mantida')
+          }
+        ],
+        { isNewRecord: !existing }
+      );
+
+      if (existing) {
+        const oldMods = existing.permissoes_json?.modulos || {};
+        const newMods = permissoesAtualizadas.modulos || {};
+        const allKeys = new Set([...Object.keys(oldMods), ...Object.keys(newMods)]);
+        let changedModsCount = 0;
+        allKeys.forEach((k) => {
+          const a = oldMods[k] || {};
+          const b = newMods[k] || {};
+          if (Boolean(a.ver) !== Boolean(b.ver) || Boolean(a.editar) !== Boolean(b.editar) || (a.escopo || 'todos') !== (b.escopo || 'todos')) {
+            changedModsCount += 1;
+          }
+        });
+        if (changedModsCount > 0) {
+          diffs.push({
+            label: 'Permissões de abas',
+            before: 'Configuração anterior',
+            after: `${changedModsCount} aba(s) alterada(s)`,
+            tone: 'revoke'
+          });
+        }
+      }
+
+      const confirmed = await requestSensitiveChangeConfirm({
+        title: existing ? 'Confirmar edição de colaborador' : 'Confirmar cadastro de colaborador',
+        targetName: form.nome || 'Colaborador',
+        summary: 'Alterações em equipe impactam acesso ao sistema, hierarquia e folha.',
+        severity: 'warning',
+        changes: diffs,
+        confirmLabel: existing ? 'Confirmar e salvar' : 'Cadastrar colaborador'
+      });
+      if (!confirmed) return;
+
       const res = await fetch('/api/acessos/salvar-completo', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -740,20 +862,27 @@ export function EquipeTab({
     }
   };
 
-  const handleArchive = (id: number) => {
-    showConfirm(
-      'Arquivar Colaborador',
-      'Confirma o arquivamento deste colaborador preservando o histórico operacional?',
-      async () => {
-        await fetch('/api/acessos/excluir-usuario', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id })
-        });
-        setModalOpen(false);
-        await onRefresh();
-      }
-    );
+  const handleArchive = async (id: number) => {
+    const existing = (data.usuarios || []).find((u: any) => Number(u.id) === Number(id));
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: 'Confirmar arquivamento de colaborador',
+      targetName: existing?.nome || `Usuário #${id}`,
+      summary: 'O acesso ao sistema será revogado imediatamente, preservando o histórico operacional.',
+      severity: 'danger',
+      changes: [
+        { label: 'Status e acesso', before: 'Ativo com login', after: 'Arquivado e sem acesso', tone: 'danger' }
+      ],
+      confirmLabel: 'Arquivar colaborador'
+    });
+    if (!confirmed) return;
+
+    await fetch('/api/acessos/excluir-usuario', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id })
+    });
+    setModalOpen(false);
+    await onRefresh();
   };
 
   return (
@@ -3155,14 +3284,45 @@ export function UnidadesTab({
       showAlert('Nome Obrigatório', 'Informe o nome da unidade ou local de trabalho.');
       return;
     }
+    const existing = form.id
+      ? (data.unidades || []).find((u: any) => Number(u.id) === Number(form.id))
+      : null;
+    const payload = {
+      ...form,
+      empresa_id: (data as any).empresaAtivaId || 1,
+      latitude: Number(form.latitude),
+      longitude: Number(form.longitude),
+      raio_metros: Math.max(20, Number(form.raio_metros || 150))
+    };
+    const diffs = buildFieldDiffs(
+      existing,
+      payload,
+      [
+        { label: 'Unidade', getValue: (o: any) => o.nome },
+        { label: 'Cidade', getValue: (o: any) => o.cidade },
+        { label: 'Endereço', getValue: (o: any) => o.endereco },
+        {
+          label: 'Coordenadas GPS',
+          getValue: (o: any) =>
+            o.latitude && o.longitude
+              ? `${Number(o.latitude).toFixed(5)}, ${Number(o.longitude).toFixed(5)}`
+              : 'Não definidas'
+        },
+        { label: 'Raio perímetro', getValue: (o: any) => `${Number(o.raio_metros || 150)}m` }
+      ],
+      { isNewRecord: !existing }
+    );
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: existing ? 'Confirmar edição de unidade' : 'Confirmar criação de unidade',
+      targetName: form.nome,
+      summary: 'Coordenadas e raio de perímetro afetam a validação de turno e acesso presencial.',
+      severity: 'normal',
+      changes: diffs,
+      confirmLabel: existing ? 'Salvar unidade' : 'Criar unidade'
+    });
+    if (!confirmed) return;
+
     try {
-      const payload = {
-        ...form,
-        empresa_id: (data as any).empresaAtivaId || 1,
-        latitude: Number(form.latitude),
-        longitude: Number(form.longitude),
-        raio_metros: Math.max(20, Number(form.raio_metros || 150))
-      };
       const res = await fetch('/api/unidades/salvar', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -3199,16 +3359,27 @@ export function UnidadesTab({
     }
   };
 
-  const handleArchive = (id: number) => {
-    showConfirm('Arquivar Unidade', 'Confirma o arquivamento lógico desta unidade?', async () => {
-      await fetch('/api/unidades/arquivar', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id })
-      });
-      setModalOpen(false);
-      await onRefresh();
+  const handleArchive = async (id: number) => {
+    const existing = (data.unidades || []).find((u: any) => Number(u.id) === Number(id));
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: 'Confirmar arquivamento de unidade',
+      targetName: existing?.nome || `Unidade #${id}`,
+      summary: 'A unidade será arquivada e removida da seleção operacional ativa.',
+      severity: 'danger',
+      changes: [
+        { label: 'Status da unidade', before: 'Ativa', after: 'Arquivada', tone: 'danger' }
+      ],
+      confirmLabel: 'Arquivar unidade'
     });
+    if (!confirmed) return;
+
+    await fetch('/api/unidades/arquivar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id })
+    });
+    setModalOpen(false);
+    await onRefresh();
   };
 
   const currentUserLat = userGpsLocation?.latitude ?? defaultLat;
@@ -3725,6 +3896,29 @@ export function SetoresTab({
     arr.includes(id) ? arr.filter((x) => x !== id) : [...arr, id];
 
   const handleSave = async () => {
+    const existing = form.id
+      ? (data.setores || []).find((s: any) => Number(s.id) === Number(form.id))
+      : null;
+    const diffs = buildFieldDiffs(
+      existing,
+      form,
+      [
+        { label: 'Nome do setor', getValue: (o: any) => o.nome },
+        { label: 'Descrição', getValue: (o: any) => o.descricao },
+        { label: 'Tipo / Área', getValue: (o: any) => o.tipo || o.categoria }
+      ],
+      { isNewRecord: !existing }
+    );
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: existing ? 'Confirmar edição de setor' : 'Confirmar criação de setor',
+      targetName: form.nome || 'Setor',
+      summary: 'Revise os dados do setor antes de gravar.',
+      severity: 'normal',
+      changes: diffs,
+      confirmLabel: existing ? 'Salvar setor' : 'Criar setor'
+    });
+    if (!confirmed) return;
+
     try {
       const res = await fetch('/api/setores/salvar', {
         method: 'POST',
@@ -3739,16 +3933,27 @@ export function SetoresTab({
     }
   };
 
-  const handleArchive = (id: number) => {
-    showConfirm('Arquivar Setor', 'Confirma o arquivamento lógico deste setor?', async () => {
-      await fetch('/api/setores/arquivar', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id })
-      });
-      setModalOpen(false);
-      await onRefresh();
+  const handleArchive = async (id: number) => {
+    const existing = (data.setores || []).find((s: any) => Number(s.id) === Number(id));
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: 'Confirmar arquivamento de setor',
+      targetName: existing?.nome || `Setor #${id}`,
+      summary: 'O setor será arquivado, preservando o histórico dos registros vinculados.',
+      severity: 'danger',
+      changes: [
+        { label: 'Status do setor', before: 'Ativo', after: 'Arquivado', tone: 'danger' }
+      ],
+      confirmLabel: 'Arquivar setor'
     });
+    if (!confirmed) return;
+
+    await fetch('/api/setores/arquivar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id })
+    });
+    setModalOpen(false);
+    await onRefresh();
   };
 
   return (
@@ -5294,6 +5499,59 @@ export function ConfigTab({
         : {}),
       ...(patch.mudar_aparencia !== undefined ? { mudar_aparencia: patch.mudar_aparencia } : {})
     };
+
+    const nomeGestorById = (gid: any) =>
+      (data.usuarios || []).find((u: any) => Number(u.id) === Number(gid))?.nome || 'Sem gestor';
+    const subDiffs: SensitiveChangeDiffItem[] = [];
+    if (patch.tipo !== undefined && patch.tipo !== usuario.tipo) {
+      subDiffs.push({
+        label: 'Perfil / Cargo hierárquico',
+        before: usuario.tipo || 'Colaborador',
+        after: patch.tipo,
+        tone: 'revoke'
+      });
+    }
+    if (patch.gestor_id !== undefined && Number(patch.gestor_id || 0) !== Number(usuario.gestor_id || 0)) {
+      subDiffs.push({
+        label: 'Gestor responsável',
+        before: nomeGestorById(usuario.gestor_id),
+        after: nomeGestorById(patch.gestor_id),
+        tone: 'neutral'
+      });
+    }
+    if (
+      patch.gerenciar_subordinados !== undefined &&
+      Boolean(patch.gerenciar_subordinados) !== Boolean(usuario.permissoes_json?.gerenciar_subordinados)
+    ) {
+      subDiffs.push({
+        label: 'Gerenciar subordinados',
+        before: usuario.permissoes_json?.gerenciar_subordinados ? 'Permitido' : 'Bloqueado',
+        after: patch.gerenciar_subordinados ? 'Permitido' : 'Bloqueado',
+        tone: patch.gerenciar_subordinados ? 'grant' : 'revoke'
+      });
+    }
+    if (
+      patch.mudar_aparencia !== undefined &&
+      Boolean(patch.mudar_aparencia) !== Boolean(usuario.permissoes_json?.mudar_aparencia)
+    ) {
+      subDiffs.push({
+        label: 'Alterar aparência',
+        before: usuario.permissoes_json?.mudar_aparencia ? 'Permitido' : 'Bloqueado',
+        after: patch.mudar_aparencia ? 'Permitido' : 'Bloqueado',
+        tone: patch.mudar_aparencia ? 'grant' : 'revoke'
+      });
+    }
+
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: 'Confirmar alteração de hierarquia e governança',
+      targetName: usuario.nome || 'Usuário',
+      summary: 'Revise as mudanças de alçada antes de aplicar.',
+      severity: 'warning',
+      changes: subDiffs,
+      confirmLabel: 'Confirmar alteração'
+    });
+    if (!confirmed) return;
+
     setSalvandoPermissoes(true);
     try {
       await fetch('/api/acessos/salvar-completo', {
@@ -5451,6 +5709,37 @@ export function ConfigTab({
       if (novoEditar) novoVer = true;
     }
 
+    const modLabel =
+      MODULOS_CONFIG_PERMISSOES.find((m) => m.id === moduloId)?.label ||
+      DEFAULT_TAB_META[moduloId as TabId]?.label ||
+      moduloId;
+    const toggleDiffs: SensitiveChangeDiffItem[] = [];
+    if (Boolean(modConfig.ver) !== Boolean(novoVer)) {
+      toggleDiffs.push({
+        label: 'Visualizar tela',
+        before: modConfig.ver ? 'Permitido' : 'Sem acesso',
+        after: novoVer ? 'Permitido' : 'Sem acesso',
+        tone: novoVer ? 'grant' : 'revoke'
+      });
+    }
+    if (Boolean(modConfig.editar) !== Boolean(novoEditar)) {
+      toggleDiffs.push({
+        label: 'Editar dados',
+        before: modConfig.editar ? 'Pode editar' : 'Bloqueado',
+        after: novoEditar ? 'Pode editar' : 'Bloqueado',
+        tone: novoEditar ? 'grant' : 'revoke'
+      });
+    }
+    const confirmedToggle = await requestSensitiveChangeConfirm({
+      title: 'Confirmar alteração de permissão',
+      targetName: `${usuario.nome} · ${modLabel}`,
+      summary: 'Confirme o antes e o depois do acesso antes de gravar.',
+      severity: !novoVer ? 'warning' : 'normal',
+      changes: toggleDiffs,
+      confirmLabel: 'Confirmar e salvar'
+    });
+    if (!confirmedToggle) return;
+
     const novasPermissoes = {
       ...(usuario.permissoes_json || {}),
       total: false,
@@ -5509,6 +5798,30 @@ export function ConfigTab({
       escopo: 'todos'
     };
 
+    const escopoLabels: Record<string, string> = {
+      todos: 'Todos da empresa',
+      subordinados: 'Apenas subordinados',
+      pessoal: 'Somente próprios registros'
+    };
+    const modLabel =
+      MODULOS_CONFIG_PERMISSOES.find((m) => m.id === moduloId)?.label || moduloId;
+    const confirmedScope = await requestSensitiveChangeConfirm({
+      title: 'Confirmar alteração de escopo de visibilidade',
+      targetName: `${usuario.nome} · ${modLabel}`,
+      summary: 'Define quais registros este usuário poderá visualizar dentro desta aba.',
+      severity: 'warning',
+      changes: [
+        {
+          label: 'Escopo de dados',
+          before: escopoLabels[modConfig.escopo || 'todos'] || String(modConfig.escopo || 'todos'),
+          after: escopoLabels[novoEscopo] || novoEscopo,
+          tone: novoEscopo === 'todos' ? 'grant' : 'revoke'
+        }
+      ],
+      confirmLabel: 'Confirmar escopo'
+    });
+    if (!confirmedScope) return;
+
     const novasPermissoes = {
       ...(usuario.permissoes_json || {}),
       total: false,
@@ -5557,6 +5870,29 @@ export function ConfigTab({
       return;
     }
 
+    const modoLabel =
+      modo === 'total'
+        ? 'Acesso Total (Ver e Editar tudo)'
+        : modo === 'leitura'
+        ? 'Somente Leitura (Sem edição)'
+        : 'Bloqueio Total (Sem acesso às abas)';
+    const confirmedBulk = await requestSensitiveChangeConfirm({
+      title: 'Confirmar alteração em lote de permissões',
+      targetName: `${usuario.nome} · ${MODULOS_CONFIG_PERMISSOES.length} abas`,
+      summary: 'Esta ação sobrescreve de uma vez todas as permissões de módulos deste usuário.',
+      severity: modo === 'bloqueado' || modo === 'total' ? 'danger' : 'warning',
+      changes: [
+        {
+          label: 'Perfil de módulos',
+          before: usuario.permissoes_json?.total ? 'Acesso Total' : 'Permissões atuais',
+          after: modoLabel,
+          tone: modo === 'total' ? 'grant' : modo === 'bloqueado' ? 'danger' : 'revoke'
+        }
+      ],
+      confirmLabel: 'Aplicar em lote'
+    });
+    if (!confirmedBulk) return;
+
     const currentModulos = usuario.permissoes_json?.modulos || {};
     const modulosAtualizados: Record<string, { ver: boolean; editar: boolean; escopo: string }> = {};
     MODULOS_CONFIG_PERMISSOES.forEach((m) => {
@@ -5596,6 +5932,27 @@ export function ConfigTab({
   };
 
   const handleAlterarSenhaMestra = async () => {
+    if (!novaSenhaMestra.trim()) {
+      showAlert('Senha obrigatória', 'Informe a nova Senha Mestra.');
+      return;
+    }
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: 'Confirmar alteração da Senha Mestra',
+      targetName: 'Conta Administrativa Principal',
+      summary: 'A nova Senha Mestra substituirá imediatamente a atual para login e autorizações administrativas.',
+      severity: 'danger',
+      changes: [
+        {
+          label: 'Senha Mestra',
+          before: 'Senha atual ativa',
+          after: `Nova senha (${novaSenhaMestra.trim().length} caracteres)`,
+          tone: 'danger'
+        }
+      ],
+      confirmLabel: 'Alterar Senha Mestra'
+    });
+    if (!confirmed) return;
+
     try {
       const res = await fetch('/api/v31/auth/alterar-senha-mestra', {
         method: 'POST',
@@ -9767,9 +10124,39 @@ export function CadastrosPessoasTab(props: CommonTabProps) {
       );
       return;
     }
+    const existing = form.id
+      ? (data.cadastrosPessoas || []).find((c: any) => Number(c.id) === Number(form.id))
+      : null;
+    const wppInfo = resolverWhatsappInteligente(form.whatsapp, data, currentUser);
+    const autorizadoWpp = possuiAcessoSistemaEComunidadeWpp(form.papeis);
+    const nextCandidate = {
+      ...form,
+      whatsapp: wppInfo.numeroCompleto || form.whatsapp
+    };
+    const diffs = buildFieldDiffs(
+      existing,
+      nextCandidate,
+      [
+        { label: 'Nome / Razão Social', getValue: (o: any) => o.nome },
+        { label: 'Natureza', getValue: (o: any) => o.natureza },
+        { label: 'Documento (CPF/CNPJ)', getValue: (o: any) => o.documento },
+        { label: 'WhatsApp', getValue: (o: any) => o.whatsapp },
+        { label: 'E-mail', getValue: (o: any) => o.email },
+        { label: 'Papéis / Vínculos', getValue: (o: any) => o.papeis }
+      ],
+      { isNewRecord: !existing }
+    );
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: existing ? 'Confirmar edição de cadastro' : 'Confirmar novo cadastro',
+      targetName: form.nome.trim(),
+      summary: 'Verifique os dados cadastrais e vínculos antes de salvar.',
+      severity: 'normal',
+      changes: diffs,
+      confirmLabel: existing ? 'Salvar alterações' : 'Criar cadastro'
+    });
+    if (!confirmed) return;
+
     try {
-      const wppInfo = resolverWhatsappInteligente(form.whatsapp, data, currentUser);
-      const autorizadoWpp = possuiAcessoSistemaEComunidadeWpp(form.papeis);
       const res = await fetch('/api/cadastros/salvar', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -9803,6 +10190,19 @@ export function CadastrosPessoasTab(props: CommonTabProps) {
   };
 
   const handleArchive = async (id: number) => {
+    const existing = (data.cadastrosPessoas || []).find((c: any) => Number(c.id) === Number(id));
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: 'Confirmar arquivamento de cadastro',
+      targetName: existing?.nome || form.nome || `Cadastro #${id}`,
+      summary: 'O registro será arquivado e ocultado da base ativa.',
+      severity: 'danger',
+      changes: [
+        { label: 'Status do cadastro', before: 'Ativo', after: 'Arquivado', tone: 'danger' }
+      ],
+      confirmLabel: 'Arquivar cadastro'
+    });
+    if (!confirmed) return;
+
     try {
       const res = await fetch('/api/cadastros/arquivar', {
         method: 'POST',
@@ -11037,6 +11437,25 @@ function LgpdPortabilidadeEDadosPanel({
       showAlert('Informe o Titular', 'Digite o nome, telefone ou e-mail do titular para anonimizar.');
       return;
     }
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: 'Confirmar anonimização irreversível (LGPD Art. 18)',
+      targetName: titularBusca.trim(),
+      summary:
+        'Os dados pessoais identificáveis deste titular serão removidos permanentemente, preservando apenas totais contábeis.',
+      severity: 'danger',
+      changes: [
+        {
+          label: 'Dados pessoais do titular',
+          before: `Identificável (${titularBusca.trim()})`,
+          after: 'Anonimizado permanentemente',
+          tone: 'danger'
+        }
+      ],
+      requirePhrase: 'ANONIMIZAR',
+      confirmLabel: 'Executar anonimização'
+    });
+    if (!confirmed) return;
+
     setAnonimizando(true);
     setFeedbackMsg('');
     try {

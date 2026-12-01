@@ -1,11 +1,8 @@
-const CACHE_NAME = 'urutau-pwa-v2';
+const CACHE_NAME = 'urutau-pwa-v3';
 const PRECACHE_URLS = [
   '/',
   '/manifest.webmanifest',
-  '/icons/icon-180x180.png',
-  '/icons/icon-192x192.png',
-  '/icons/icon-512x512.png',
-  '/icons/icon-512x512-maskable.png',
+  '/favicon.svg',
   '/icons/icon.svg'
 ];
 
@@ -103,8 +100,8 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
-      icon: '/icons/icon-192x192.png',
-      badge: '/icons/icon-192x192.png',
+      icon: '/icons/icon.svg',
+      badge: '/icons/icon.svg',
       data: { url: data.url || '/' }
     })
   );

@@ -1,12 +1,29 @@
+# Dependências e builds
 node_modules/
 build/
 dist/
 coverage/
 .DS_Store
 *.log
+*.tmp
+
+# Variáveis de ambiente locais
 .env*
 !.env.example
+
+# Google AI Studio (nunca subir para o GitHub)
+.aistudio/
+**/.aistudio/
+**/.tempmediaStorage/
+public/assets/aistudio/
+**/assets/aistudio/
+metadata.json
+bun.lock
+bun.lockb
+
+# Dados locais, backups, uploads e chaves de runtime
 urutau_db.json
+urutau_db.json*
 data/
 /data
 *.db
@@ -19,8 +36,4 @@ uploads/
 /uploads
 backups/
 /backups
-public/assets/aistudio/
-.aistudio/
 .urutau_instance_keys.json
-*.tmp
-

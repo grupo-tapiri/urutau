@@ -16,10 +16,17 @@ import {
   Terminal,
   Trash2,
   Upload,
-  Image as ImageIcon
+  Image as ImageIcon,
+  BookOpen
 } from 'lucide-react';
 import { isSuperAdminUser } from './UrutauShared';
 import { DynamicBrandingUploadPanel } from './DynamicBrandingUploadPanel';
+import { requestSensitiveChangeConfirm } from './SensitiveChangeConfirm';
+import {
+  URUTAU_CONSTITUTION,
+  URUTAU_CONSTITUTION_UPDATED_AT,
+  URUTAU_CONSTITUTION_VERSION
+} from '../data/urutauConstitution';
 
 interface GovernanceStatusPayload {
   ok: boolean;
@@ -115,11 +122,24 @@ export function ZeroTrustGovernancePanel({ currentUser }: { currentUser?: any })
   const [certificate, setCertificate] = useState<BackupRestoreCertificate | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [activeSubSection, setActiveSubSection] = useState<
-    'perimetro_gps' | 'branding_global' | 'migrations_indices' | 'webhooks_limits' | 'backups_infra'
+    'constituicao' | 'perimetro_gps' | 'branding_global' | 'migrations_indices' | 'webhooks_limits' | 'backups_infra'
   >('perimetro_gps');
+  const [constitutionSearch, setConstitutionSearch] = useState<string>('');
+  const [auditChainReport, setAuditChainReport] = useState<{
+    valid: boolean;
+    totalLogs: number;
+    hashedLogsChecked: number;
+    legacyUnchainedLogs: number;
+    brokenAtId: number | string | null;
+    brokenReason: string | null;
+    latestHash: string | null;
+    verifiedAtUtc: string;
+  } | null>(null);
+  const [verifyingChain, setVerifyingChain] = useState<boolean>(false);
   const [perimeterLatInput, setPerimeterLatInput] = useState<string>('');
   const [perimeterLonInput, setPerimeterLonInput] = useState<string>('');
   const [perimeterRadiusInput, setPerimeterRadiusInput] = useState<string>('50');
+  const [perimeterAllowedIpsInput, setPerimeterAllowedIpsInput] = useState<string>('');
   const [perimeterEmpresaNome, setPerimeterEmpresaNome] = useState<string>('Unidade Ativa');
   const [perimeterEmpresaId, setPerimeterEmpresaId] = useState<number>(1);
   const [perimeterConfigured, setPerimeterConfigured] = useState<boolean>(false);
@@ -177,9 +197,30 @@ export function ZeroTrustGovernancePanel({ currentUser }: { currentUser?: any })
             : ''
         );
         setPerimeterRadiusInput(String(json.perimeter.allowed_radius_meters ?? 50));
+        setPerimeterAllowedIpsInput(
+          Array.isArray(json.perimeter.allowed_ips) ? json.perimeter.allowed_ips.join(', ') : ''
+        );
         setPerimeterSetores(Array.isArray(json.setores) ? json.setores : []);
       }
     } catch {}
+  }, []);
+
+  const handleVerifyAuditChain = useCallback(async () => {
+    setVerifyingChain(true);
+    setErrorMsg('');
+    try {
+      const res = await fetch('/api/governanca/auditoria/verificar-cadeia');
+      const json = await res.json();
+      if (!res.ok || !json?.ok) {
+        setErrorMsg(json?.erro || 'Nao foi possivel validar a cadeia SHA-256 de auditoria.');
+        return;
+      }
+      setAuditChainReport(json.report);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Erro ao verificar integridade da cadeia de auditoria.');
+    } finally {
+      setVerifyingChain(false);
+    }
   }, []);
 
   const loadGovernanceStatus = useCallback(async () => {
@@ -263,9 +304,57 @@ export function ZeroTrustGovernancePanel({ currentUser }: { currentUser?: any })
   };
 
   const handleSavePerimeter = async (clearCoordinates = false) => {
+    const nextLat = clearCoordinates
+      ? 'Removida'
+      : perimeterLatInput.trim() || 'Não definida';
+    const nextLon = clearCoordinates
+      ? 'Removida'
+      : perimeterLonInput.trim() || 'Não definida';
+    const nextRadius = `${Number(perimeterRadiusInput || 50)}m`;
+
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: clearCoordinates
+        ? 'Confirmar remoção do perímetro GPS'
+        : 'Confirmar alteração de perímetro GPS',
+      targetName: selectedSetorId
+        ? `Empresa #${perimeterEmpresaId} · Setor #${selectedSetorId}`
+        : `Empresa #${perimeterEmpresaId}`,
+      summary:
+        'O perímetro GPS controla onde os colaboradores conseguem operar PDV e registrar turno.',
+      severity: clearCoordinates ? 'danger' : 'warning',
+      changes: [
+        {
+          label: 'Status do perímetro',
+          before: perimeterConfigured ? 'Configurado' : 'Sem perímetro',
+          after: clearCoordinates ? 'Desativado' : 'Ativo',
+          tone: clearCoordinates ? 'danger' : 'grant'
+        },
+        {
+          label: 'Coordenadas',
+          before: perimeterConfigured ? 'Coordenadas atuais' : 'Não definidas',
+          after: clearCoordinates ? 'Limpar coordenadas' : `${nextLat}, ${nextLon}`,
+          tone: clearCoordinates ? 'danger' : 'neutral'
+        },
+        {
+          label: 'Raio permitido',
+          before: perimeterConfigured ? 'Raio atual' : 'Padrão',
+          after: nextRadius,
+          tone: 'neutral'
+        }
+      ],
+      confirmLabel: clearCoordinates ? 'Limpar perímetro' : 'Salvar perímetro'
+    });
+    if (!confirmed) return;
+
     setSavingPerimeter(true);
     setPerimeterFeedback(null);
     try {
+      const parsedAllowedIps = clearCoordinates
+        ? []
+        : perimeterAllowedIpsInput
+            .split(/[\s,;]+/)
+            .map((ip) => ip.trim())
+            .filter(Boolean);
       const payload: Record<string, unknown> = {
         empresa_id: perimeterEmpresaId,
         latitude: clearCoordinates
@@ -282,6 +371,8 @@ export function ZeroTrustGovernancePanel({ currentUser }: { currentUser?: any })
       };
       if (selectedSetorId) {
         payload.setor_id = Number(selectedSetorId);
+      } else {
+        payload.allowed_ips = parsedAllowedIps;
       }
 
       const res = await fetch('/api/governanca/perimetro', {
@@ -399,6 +490,37 @@ export function ZeroTrustGovernancePanel({ currentUser }: { currentUser?: any })
   const handleRestoreJsonFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: 'Confirmar restauração completa de backup',
+      targetName: file.name,
+      summary:
+        'Esta operação sobrescreve ou mescla registros diretamente no banco de dados operacional.',
+      severity: 'danger',
+      changes: [
+        {
+          label: 'Base atual',
+          before: 'Dados em produção',
+          after: `Restaurar de "${file.name}"`,
+          tone: 'danger'
+        },
+        {
+          label: 'Modo de restauração',
+          before: 'Banco ativo',
+          after: String(restoreMode),
+          tone: 'danger'
+        }
+      ],
+      requirePhrase: 'RESTAURAR',
+      confirmLabel: 'Executar restauração'
+    });
+    if (!confirmed) {
+      if (restoreFileInputRef.current) {
+        restoreFileInputRef.current.value = '';
+      }
+      return;
+    }
+
     setRestoringJson(true);
     setErrorMsg('');
     setRestoreResult(null);
@@ -731,6 +853,18 @@ export function ZeroTrustGovernancePanel({ currentUser }: { currentUser?: any })
           <div className="flex flex-wrap items-center gap-2 border-b border-slate-800/80 pb-3">
             <button
               type="button"
+              onClick={() => setActiveSubSection('constituicao')}
+              className={`px-3 py-1.5 rounded text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                activeSubSection === 'constituicao'
+                  ? 'bg-slate-800 text-white border border-slate-600'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5 text-[#10B981]" />
+              <span>Constituição Urutau (v{URUTAU_CONSTITUTION_VERSION})</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveSubSection('perimetro_gps')}
               className={`px-3 py-1.5 rounded text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                 activeSubSection === 'perimetro_gps'
@@ -938,6 +1072,21 @@ export function ZeroTrustGovernancePanel({ currentUser }: { currentUser?: any })
                   />
                 </div>
               </div>
+
+              {!selectedSetorId && (
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-slate-300">
+                    IPs Fixos Autorizados da Unidade (Opcional — separado por vírgula; deixe vazio para IP dinâmico / 4G)
+                  </label>
+                  <input
+                    type="text"
+                    value={perimeterAllowedIpsInput}
+                    onChange={(e) => setPerimeterAllowedIpsInput(e.target.value)}
+                    placeholder="Ex: 177.84.12.40, 200.140.10.22"
+                    className="w-full px-3 py-2 rounded-lg bg-[#12161F] border border-slate-700 focus:border-[#10B981] focus:outline-none text-xs font-mono text-white"
+                  />
+                </div>
+              )}
 
               {capturedAccuracy !== null && (
                 <div className="text-[11px] font-mono text-slate-400">
@@ -1150,6 +1299,121 @@ export function ZeroTrustGovernancePanel({ currentUser }: { currentUser?: any })
               </div>
             </div>
           )}
+          {activeSubSection === 'constituicao' && (
+            <div className="rounded-lg bg-[#0E1117] border border-slate-800 p-4 sm:p-5 space-y-5">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-4 border-b border-slate-800/80">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <BookOpen className="w-4 h-4 text-[#10B981]" />
+                    <h4 className="text-sm font-semibold text-white">
+                      Constituição Oficial do Sistema Urutau — Versão {URUTAU_CONSTITUTION_VERSION}
+                    </h4>
+                  </div>
+                  <p className="text-xs text-slate-400">
+                    33 artigos inegociáveis de arquitetura, integridade financeira, isolamento multi-tenant, auditoria SHA-256 e segurança operacional. Atualizada em {URUTAU_CONSTITUTION_UPDATED_AT}.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={constitutionSearch}
+                    onChange={(e) => setConstitutionSearch(e.target.value)}
+                    placeholder="Filtrar artigo ou regra..."
+                    className="px-3 py-1.5 rounded bg-[#12161F] border border-slate-700 focus:border-[#10B981] focus:outline-none text-xs text-slate-100 w-52"
+                  />
+                  <button
+                    type="button"
+                    disabled={verifyingChain}
+                    onClick={handleVerifyAuditChain}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>
+                      {verifyingChain ? 'Verificando SHA-256...' : 'Verificar Cadeia de Auditoria'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {auditChainReport && (
+                <div
+                  className={`p-3.5 rounded border text-xs space-y-1.5 ${
+                    auditChainReport.valid
+                      ? 'border-emerald-500/40 bg-emerald-950/20 text-emerald-200'
+                      : 'border-rose-500/50 bg-rose-950/30 text-rose-200'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+                    <span>
+                      {auditChainReport.valid
+                        ? 'CADEIA CRIPTOGRÁFICA SHA-256 ÍNTEGRA — NENHUMA ADULTERAÇÃO DETECTADA'
+                        : `VIOLAÇÃO DE INTEGRIDADE DETECTADA NO REGISTRO #${auditChainReport.brokenAtId}`}
+                    </span>
+                    <span className="font-mono tabular-nums text-[11px] opacity-80">
+                      {auditChainReport.hashedLogsChecked} encadeados · {auditChainReport.totalLogs} totais
+                    </span>
+                  </div>
+                  {auditChainReport.brokenReason && (
+                    <div className="text-[11px] text-rose-300">{auditChainReport.brokenReason}</div>
+                  )}
+                  {auditChainReport.latestHash && (
+                    <div className="font-mono text-[11px] opacity-75 truncate">
+                      Último Hash: {auditChainReport.latestHash}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="space-y-6">
+                {URUTAU_CONSTITUTION.map((secao) => {
+                  const q = constitutionSearch.trim().toLowerCase();
+                  const artigosFiltrados = q
+                    ? secao.artigos.filter(
+                        (a) =>
+                          a.titulo.toLowerCase().includes(q) ||
+                          a.regra.toLowerCase().includes(q) ||
+                          a.aplicacaoNoSistema.toLowerCase().includes(q) ||
+                          `artigo ${a.numero}`.includes(q) ||
+                          `art. ${a.numero}`.includes(q)
+                      )
+                    : secao.artigos;
+                  if (artigosFiltrados.length === 0) return null;
+                  return (
+                    <div key={secao.id} className="space-y-2.5">
+                      <div className="flex items-baseline gap-2 border-b border-slate-800/90 pb-1.5">
+                        <span className="font-mono text-[11px] font-semibold text-[#10B981]">
+                          {secao.romano}
+                        </span>
+                        <h5 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
+                          {secao.nome}
+                        </h5>
+                      </div>
+                      <div className="divide-y divide-slate-800/60">
+                        {artigosFiltrados.map((art) => (
+                          <div key={art.numero} className="py-3 space-y-1">
+                            <div className="flex flex-wrap items-baseline justify-between gap-2">
+                              <div className="text-xs font-semibold text-slate-100">
+                                <span className="font-mono tabular-nums text-[#10B981] mr-2">
+                                  Art. {art.numero}º
+                                </span>
+                                {art.titulo}
+                              </div>
+                              <span className="font-mono text-[11px] text-slate-400">
+                                {art.aplicacaoNoSistema}
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-400 leading-relaxed">{art.regra}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {activeSubSection === 'branding_global' && isSuper && (
             <DynamicBrandingUploadPanel
               mode="global"

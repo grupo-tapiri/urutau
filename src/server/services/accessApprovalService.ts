@@ -742,6 +742,8 @@ export function registerAccessApprovalRoutes(params: {
 
       targetUser.approval_status = 'rejected';
       targetUser.rejection_reason = reason;
+      targetUser.session_version = Number(targetUser.session_version || 1) + 1;
+      targetUser.sessao_revogada_em_utc = new Date().toISOString();
       saveLegacyDb();
 
       const primaryCompanyId =

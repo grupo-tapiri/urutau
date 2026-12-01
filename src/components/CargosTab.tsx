@@ -21,6 +21,11 @@ import {
 } from 'lucide-react';
 import { CommonTabProps, Cargo, NivelHierarquicoCargo, TipoVinculoPadraoCargo } from '../types/erp';
 import { FocusFormModal } from './UrutauShared';
+import {
+  buildFieldDiffs,
+  formatCurrencyBR,
+  requestSensitiveChangeConfirm
+} from './SensitiveChangeConfirm';
 
 const DIAS_SEMANA_NOMES = [
   { id: 0, label: 'Dom', nome: 'Domingo' },
@@ -278,6 +283,41 @@ export function CargosTab(props: CommonTabProps) {
       showAlert('Atenção', 'Informe o título do Cargo.');
       return;
     }
+    const existing = form.id
+      ? cargosList.find((c) => Number(c.id) === Number(form.id))
+      : null;
+    const setorNomeById = (id: any) =>
+      data.setores?.find((s: any) => Number(s.id) === Number(id))?.nome || 'Não definido';
+
+    const diffs = buildFieldDiffs(
+      existing,
+      form,
+      [
+        { label: 'Nome do cargo', getValue: (o: any) => o.nome },
+        { label: 'Nível hierárquico', getValue: (o: any) => o.nivel_hierarquico },
+        { label: 'CBO', getValue: (o: any) => o.cbo },
+        { label: 'Vínculo padrão', getValue: (o: any) => o.tipo_vinculo_padrao },
+        { label: 'Salário base', getValue: (o: any) => o.salario_base, format: formatCurrencyBR },
+        { label: 'Setor principal', getValue: (o: any) => setorNomeById(o.setor_principal_id) },
+        {
+          label: 'Percentual 10%',
+          getValue: (o: any) =>
+            o.participa_rateio_10 ? `${Number(o.peso_rateio_10 || 1)}x` : 'Não participa'
+        }
+      ],
+      { isNewRecord: !existing }
+    );
+
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: existing ? 'Confirmar edição de cargo' : 'Confirmar criação de cargo',
+      targetName: form.nome.trim(),
+      summary: 'Alterações em cargos afetam salários-base, hierarquia e regras de rateio.',
+      severity: 'normal',
+      changes: diffs,
+      confirmLabel: existing ? 'Salvar alterações' : 'Criar cargo'
+    });
+    if (!confirmed) return;
+
     try {
       const res = await fetch('/api/cargos/salvar', {
         method: 'POST',
@@ -294,22 +334,33 @@ export function CargosTab(props: CommonTabProps) {
     }
   };
 
-  const handleArchive = (id: number) => {
-    showConfirm('Arquivar Cargo', 'Confirma o arquivamento deste cargo? Colaboradores vinculados manterão seus registros.', async () => {
-      try {
-        const res = await fetch('/api/cargos/arquivar', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id })
-        });
-        if (!res.ok) throw new Error('Falha ao arquivar cargo.');
-        setModalOpen(false);
-        setUniversoCargo(null);
-        await onRefresh();
-      } catch (e: any) {
-        showAlert('Erro', e.message);
-      }
+  const handleArchive = async (id: number) => {
+    const existing = cargosList.find((c) => Number(c.id) === Number(id));
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: 'Confirmar arquivamento de cargo',
+      targetName: existing?.nome || `Cargo #${id}`,
+      summary: 'O cargo será arquivado, preservando o histórico dos colaboradores já vinculados.',
+      severity: 'danger',
+      changes: [
+        { label: 'Status do cargo', before: 'Ativo', after: 'Arquivado', tone: 'danger' }
+      ],
+      confirmLabel: 'Arquivar cargo'
     });
+    if (!confirmed) return;
+
+    try {
+      const res = await fetch('/api/cargos/arquivar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id })
+      });
+      if (!res.ok) throw new Error('Falha ao arquivar cargo.');
+      setModalOpen(false);
+      setUniversoCargo(null);
+      await onRefresh();
+    } catch (e: any) {
+      showAlert('Erro', e.message);
+    }
   };
 
   const cargosFiltrados = useMemo(() => {

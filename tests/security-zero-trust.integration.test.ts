@@ -27,6 +27,11 @@ import {
   calculateDistanceInMeters,
   evaluatePerimeterAccess
 } from '../src/shared/utils/geofencingUtils.ts';
+import {
+  clearGpsCheckpointsForTests,
+  stampAuditEntryWithChain,
+  verifyAuditLogChain
+} from '../src/server/services/securityHardeningService.ts';
 
 let httpServer: http.Server;
 let baseUrl = '';
@@ -847,4 +852,274 @@ describe('Suite E2E de Seguranca Zero-Trust, Transacoes ACID, Concorrencia & Ide
     assert.equal(clearedByAdmin.status, 200);
     assert.equal(clearedByAdmin.json.perimeter.configured, false);
   });
+
+  it('12. Cadeia Criptografica SHA-256 de Auditoria: valida integridade via API e detecta adulteracao de 1 unico byte', async () => {
+    const chainRes = await sendJson('/api/governanca/auditoria/verificar-cadeia', {
+      method: 'GET',
+      token: superAdminToken
+    });
+    assert.equal(chainRes.status, 200);
+    assert.equal(chainRes.json.ok, true);
+    assert.equal(chainRes.json.report.valid, true);
+    assert.ok(chainRes.json.report.hashedLogsChecked >= 1);
+
+    const e1 = stampAuditEntryWithChain(
+      { id: 1, id_empresa: 1, usuario_id: 1, usuario: 'Admin', acao: 'CAIXA_ABRIR', detalhes: 'R$ 500,00', ip_origem: '127.0.0.1', criado_em: '2026-11-30T10:00:00.000Z' },
+      []
+    );
+    const e2 = stampAuditEntryWithChain(
+      { id: 2, id_empresa: 1, usuario_id: 1, usuario: 'Admin', acao: 'CAIXA_FECHAR', detalhes: 'R$ 1500,00', ip_origem: '127.0.0.1', criado_em: '2026-11-30T18:00:00.000Z' },
+      [e1]
+    );
+    assert.equal(verifyAuditLogChain([e2, e1]).valid, true);
+
+    const adulterado = { ...e1, detalhes: 'R$ 500,01' };
+    const reportAdulterado = verifyAuditLogChain([e2, adulterado]);
+    assert.equal(reportAdulterado.valid, false);
+    assert.equal(reportAdulterado.brokenAtId, 1);
+  });
+
+  it('13. Revogacao Imediata de Sessao (Art. 13º): arquivar ou alterar permissoes derruba sessao ativa na hora', async () => {
+    const createRes = await sendJson('/api/access/invite-member', {
+      method: 'POST',
+      token: superAdminToken,
+      body: {
+        nome: 'Operador Revogacao Instantanea',
+        email: 'revogacao.teste@urutau.test',
+        senha: 'senhaTeste2026',
+        role: 'waiter',
+        companyId: 1
+      }
+    });
+    assert.equal(createRes.status, 201);
+    const targetUserId = Number(createRes.json.usuario.id);
+
+    const loginRes = await sendJson('/api/v31/auth/desbloquear', {
+      method: 'POST',
+      body: {
+        identificador: 'revogacao.teste@urutau.test',
+        codigo: 'senhaTeste2026'
+      }
+    });
+    assert.equal(loginRes.status, 200);
+    const userToken = String(loginRes.json.sessao_token);
+    assert.ok(userToken.length > 20);
+
+    const beforeRevoke = await sendJson('/api/zero-trust/perfil-perimetro?empresa_id=1', {
+      token: userToken
+    });
+    assert.equal(beforeRevoke.status, 200);
+
+    const editPermRes = await sendJson('/api/acessos/salvar-completo', {
+      method: 'POST',
+      token: superAdminToken,
+      body: {
+        id: targetUserId,
+        nome: 'Operador Revogacao Instantanea',
+        tipo: 'Colaborador',
+        cargo: 'Auxiliar',
+        empresas_ids: [1],
+        permissoes: { modulos: { pdv: { ver: false, editar: false } } }
+      }
+    });
+    assert.equal(editPermRes.status, 200);
+
+    const afterRevoke = await sendJson('/api/zero-trust/perfil-perimetro?empresa_id=1', {
+      token: userToken
+    });
+    assert.equal(afterRevoke.status, 401);
+  });
+
+  it('14. Anti-Mass Assignment com Zod .strict() (Art. 25º): rejeita campos nao declarados em rotas sensiveis (400)', async () => {
+    const injectedCaixa = await sendJson('/api/v20/caixa/salvar', {
+      method: 'POST',
+      token: gerenteEmp1Token,
+      body: {
+        empresa_id: 1,
+        tipo: 'Entrada',
+        descricao: 'Lancamento com campo injetado',
+        valor: 50,
+        arquivado_legal: true,
+        super: true
+      }
+    });
+    assert.equal(injectedCaixa.status, 400);
+    assert.equal(injectedCaixa.json.codigo, 'MASS_ASSIGNMENT_BLOQUEADO');
+    assert.ok(injectedCaixa.json.campos_rejeitados.includes('super'));
+
+    const injectedPerimeter = await sendJson('/api/governanca/perimetro', {
+      method: 'PUT',
+      token: gerenteEmp1Token,
+      body: {
+        empresa_id: 1,
+        latitude: -23.55,
+        longitude: -46.63,
+        allowed_radius_meters: 100,
+        nivel_acesso_licenca: 'uso_completo'
+      }
+    });
+    assert.equal(injectedPerimeter.status, 400);
+    assert.equal(injectedPerimeter.json.codigo, 'MASS_ASSIGNMENT_BLOQUEADO');
+  });
+
+  it('15. Anti-SSRF no Proxy de Portais Externos (Art. 24º): bloqueia metadata cloud, loopback, RFC1918, javascript: e dominios fora da allowlist', async () => {
+    const blockedUrls = [
+      'http://169.254.169.254/latest/meta-data/',
+      'http://127.0.0.1:5432/',
+      'http://10.0.0.1/admin',
+      'http://192.168.1.1/',
+      'javascript:alert(1)',
+      'https://evil-unregistered-domain.example/phish'
+    ];
+    for (const u of blockedUrls) {
+      const resp = await sendJson(`/api/proxy-portal?url=${encodeURIComponent(u)}&nome=Teste`, {
+        method: 'GET',
+        token: superAdminToken
+      });
+      assert.equal(resp.status, 403, `Esperava 403 SSRF para ${u}, obteve ${resp.status}`);
+      assert.equal(resp.json.codigo, 'SSRF_PROXY_BLOQUEADO');
+    }
+  });
+
+  it('16. Anti-GPS Spoofing & Impossible Travel (Art. 21º): detecta precisao zerada (Fake GPS), salto impossivel e valida IP fixo opcional', async () => {
+    clearGpsCheckpointsForTests();
+
+    const savePerim = await sendJson('/api/governanca/perimetro', {
+      method: 'PUT',
+      token: gerenteEmp1Token,
+      body: {
+        empresa_id: 1,
+        latitude: -1.4558,
+        longitude: -48.5039,
+        allowed_radius_meters: 200,
+        allowed_ips: ['198.51.100.10']
+      }
+    });
+    assert.equal(savePerim.status, 200);
+
+    // 1. Fake GPS accuracy === 0
+    const fakeAcc = await sendJson('/api/zero-trust/validar-perimetro', {
+      method: 'POST',
+      token: garcomEmp1Token,
+      headers: { 'x-forwarded-for': '198.51.100.10' },
+      body: {
+        empresa_id: 1,
+        latitude: -1.4558,
+        longitude: -48.5039,
+        accuracy_meters: 0
+      }
+    });
+    assert.equal(fakeAcc.status, 403);
+    assert.equal(fakeAcc.json.codigo, 'GPS_SPOOFING_SUSPEITO');
+
+    // 2. Wrong IP without 4G contingency
+    const wrongIp = await sendJson('/api/zero-trust/validar-perimetro', {
+      method: 'POST',
+      token: garcomEmp1Token,
+      headers: { 'x-forwarded-for': '203.0.113.99' },
+      body: {
+        empresa_id: 1,
+        latitude: -1.4558,
+        longitude: -48.5039,
+        accuracy_meters: 12
+      }
+    });
+    assert.equal(wrongIp.status, 403);
+    assert.equal(wrongIp.json.codigo, 'IP_UNIDADE_NAO_AUTORIZADO');
+
+    // 3. Valid check-in in Belem with authorized IP
+    const validCheckin = await sendJson('/api/zero-trust/validar-perimetro', {
+      method: 'POST',
+      token: garcomEmp1Token,
+      headers: { 'x-forwarded-for': '198.51.100.10' },
+      body: {
+        empresa_id: 1,
+        latitude: -1.4558,
+        longitude: -48.5039,
+        accuracy_meters: 12
+      }
+    });
+    assert.equal(validCheckin.status, 200);
+    assert.equal(validCheckin.json.codigo, 'PERIMETRO_AUTORIZADO');
+
+    // 4. Impossible travel (Belem -> Sao Paulo ~2460km immediately)
+    const impossibleJump = await sendJson('/api/zero-trust/validar-perimetro', {
+      method: 'POST',
+      token: garcomEmp1Token,
+      headers: { 'x-forwarded-for': '198.51.100.10' },
+      body: {
+        empresa_id: 1,
+        latitude: -23.55052,
+        longitude: -46.633308,
+        accuracy_meters: 15
+      }
+    });
+    assert.equal(impossibleJump.status, 403);
+    assert.equal(impossibleJump.json.codigo, 'GPS_IMPOSSIBLE_TRAVEL');
+
+    // Clear perimeter after test
+    await sendJson('/api/governanca/perimetro', {
+      method: 'PUT',
+      token: superAdminToken,
+      body: { empresa_id: 1, latitude: null, longitude: null, allowed_radius_meters: 50, allowed_ips: [] }
+    });
+  });
+
+  it('17. Reconciliacao Zero-Trust de PDV Offline (Art. 22º): recalcula preco adulterado do cliente no servidor e revoga desconto de garcom', async () => {
+    const prodRes = await sendJson('/api/pdv/produtos/salvar', {
+      method: 'POST',
+      token: gerenteEmp1Token,
+      body: {
+        empresa_id: 1,
+        codigo: 'TACACA-OFICIAL',
+        nome: 'Tacaca Paraense Completo',
+        categoria: 'Regionais',
+        preco: 35.0,
+        setor_impressao: 'nenhum',
+        disponivel: true
+      }
+    });
+    assert.equal(prodRes.status, 200);
+    const prodId = Number(prodRes.json.produto.id);
+
+    const recRes = await sendJson('/api/lan/reconciliar-lote', {
+      method: 'POST',
+      token: garcomEmp1Token,
+      body: {
+        operacoes: [
+          {
+            op_uuid: 'OFFLINE-TAMPER-TEST-001',
+            tipo: 'PDV_COMANDA_SNAPSHOT',
+            empresa_id: 1,
+            payload: {
+              comanda: {
+                op_uuid: 'CMD-OFFLINE-001',
+                identificador: 'Mesa Offline 09',
+                modalidade: 'mesa',
+                aplicar_gorjeta_10: false,
+                desconto: 20,
+                valor_total: 0.02,
+                itens: [
+                  {
+                    id: 'it-1',
+                    produto_id: prodId,
+                    quantidade: 2,
+                    preco_unitario: 0.01,
+                    subtotal: 0.02
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    });
+
+    assert.equal(recRes.status, 200);
+    assert.equal(recRes.json.ok, true);
+    assert.equal(recRes.json.aplicados, 1);
+    assert.ok(Array.isArray(recRes.json.divergencias_detectadas));
+    assert.ok(recRes.json.divergencias_detectadas.length >= 2);
+  });
 });
+

@@ -33,6 +33,11 @@ import {
   getUnidadesPermitidasUsuario,
   UnidadesMultiSelectControl
 } from './UrutauShared';
+import {
+  buildFieldDiffs,
+  formatCurrencyBR,
+  requestSensitiveChangeConfirm
+} from './SensitiveChangeConfirm';
 import { UrutauTableFloorPlan } from './UrutauTableFloorPlan';
 import { RequirePerimeter } from './RequirePerimeter';
 import { FechamentoCaixaDiarioPanel } from './FechamentoCaixaDiarioPanel';
@@ -4249,6 +4254,32 @@ export function CaixaTab({
   }, [caixaFiltrado]);
 
   const handleSave = async () => {
+    const existing = form.id
+      ? (data.caixa || []).find((c: any) => Number(c.id) === Number(form.id))
+      : null;
+    const diffs = buildFieldDiffs(
+      existing,
+      form,
+      [
+        { label: 'Tipo', getValue: (o: any) => o.tipo },
+        { label: 'Descrição', getValue: (o: any) => o.descricao },
+        { label: 'Valor', getValue: (o: any) => o.valor, format: formatCurrencyBR },
+        { label: 'Forma de pagamento', getValue: (o: any) => o.forma_pagamento },
+        { label: 'Categoria', getValue: (o: any) => o.categoria },
+        { label: 'Data', getValue: (o: any) => o.data }
+      ],
+      { isNewRecord: !existing }
+    );
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: existing ? 'Confirmar edição de lançamento no Caixa' : 'Confirmar novo lançamento no Caixa',
+      targetName: `${form.tipo || 'Lançamento'} · ${form.descricao || 'Sem descrição'}`,
+      summary: 'Verifique tipo e valor antes de impactar o saldo financeiro.',
+      severity: form.tipo === 'Saída' || existing ? 'warning' : 'normal',
+      changes: diffs,
+      confirmLabel: existing ? 'Salvar edição' : 'Registrar no Caixa'
+    });
+    if (!confirmed) return;
+
     try {
       const res = await fetch('/api/v20/caixa/salvar', {
         method: 'POST',
@@ -4265,16 +4296,34 @@ export function CaixaTab({
     }
   };
 
-  const handleArchive = (id: number) => {
-    showConfirm('Arquivar Lançamento de Caixa', 'Confirma o arquivamento lógico deste lançamento financeiro?', async () => {
-      await fetch('/api/erp/arquivar-generico', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, tabelaAlvo: 'erp_caixa' })
-      });
-      setModalOpen(false);
-      await onRefresh();
+  const handleArchive = async (id: number) => {
+    const existing = (data.caixa || []).find((c: any) => Number(c.id) === Number(id));
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: 'Confirmar arquivamento de lançamento financeiro',
+      targetName: existing?.descricao || `Lançamento #${id}`,
+      summary: 'Este lançamento deixará de compor o saldo ativo do Livro Caixa.',
+      severity: 'danger',
+      changes: [
+        {
+          label: 'Registro financeiro',
+          before: existing
+            ? `${existing.tipo} · ${formatCurrencyBR(existing.valor)}`
+            : `Lançamento #${id}`,
+          after: 'Arquivado',
+          tone: 'danger'
+        }
+      ],
+      confirmLabel: 'Arquivar lançamento'
     });
+    if (!confirmed) return;
+
+    await fetch('/api/erp/arquivar-generico', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, tabelaAlvo: 'erp_caixa' })
+    });
+    setModalOpen(false);
+    await onRefresh();
   };
 
   const itemAtualFila = consumerFilaCautelosa[indiceItemCauteloso] || consumerFilaCautelosa[0] || null;
@@ -5654,6 +5703,31 @@ export function EstoqueTab({ data, onRefresh, showAlert, showConfirm }: CommonTa
   }, [data.estoque, itensEmReposicao, itensComVencimentoCritico]);
 
   const handleSave = async () => {
+    const existing = form.id
+      ? (data.estoque || []).find((it: any) => Number(it.id) === Number(form.id))
+      : null;
+    const diffs = buildFieldDiffs(
+      existing,
+      form,
+      [
+        { label: 'Insumo', getValue: (o: any) => o.nome },
+        { label: 'Quantidade', getValue: (o: any) => `${Number(o.quantidade || 0)} ${o.unidade_medida || ''}`.trim() },
+        { label: 'Estoque mínimo', getValue: (o: any) => Number(o.estoque_minimo || 0) },
+        { label: 'Custo unitário', getValue: (o: any) => o.custo_unitario, format: formatCurrencyBR },
+        { label: 'Fornecedor', getValue: (o: any) => o.fornecedor }
+      ],
+      { isNewRecord: !existing }
+    );
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: existing ? 'Confirmar ajuste de estoque' : 'Confirmar cadastro de insumo',
+      targetName: form.nome || 'Insumo',
+      summary: 'Alterações de saldo ou custo unitário impactam o patrimônio e o cálculo de CMV.',
+      severity: existing ? 'warning' : 'normal',
+      changes: diffs,
+      confirmLabel: existing ? 'Salvar ajuste' : 'Cadastrar insumo'
+    });
+    if (!confirmed) return;
+
     try {
       const res = await fetch('/api/v20/estoque/salvar', {
         method: 'POST',
@@ -5669,16 +5743,32 @@ export function EstoqueTab({ data, onRefresh, showAlert, showConfirm }: CommonTa
     }
   };
 
-  const handleArchive = (id: number) => {
-    showConfirm('Arquivar Insumo do Estoque', 'Confirma o arquivamento lógico deste insumo?', async () => {
-      await fetch('/api/erp/arquivar-generico', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, tabelaAlvo: 'erp_estoque' })
-      });
-      setModalOpen(false);
-      await onRefresh();
+  const handleArchive = async (id: number) => {
+    const existing = (data.estoque || []).find((it: any) => Number(it.id) === Number(id));
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: 'Confirmar arquivamento de insumo',
+      targetName: existing?.nome || `Insumo #${id}`,
+      summary: 'O insumo será arquivado e removido da lista ativa de estoque.',
+      severity: 'danger',
+      changes: [
+        {
+          label: 'Status no estoque',
+          before: existing ? `Ativo (${existing.quantidade} ${existing.unidade_medida || ''})` : 'Ativo',
+          after: 'Arquivado',
+          tone: 'danger'
+        }
+      ],
+      confirmLabel: 'Arquivar insumo'
     });
+    if (!confirmed) return;
+
+    await fetch('/api/erp/arquivar-generico', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, tabelaAlvo: 'erp_estoque' })
+    });
+    setModalOpen(false);
+    await onRefresh();
   };
 
   const handleOpenRecebimento = (item: any, e?: React.MouseEvent) => {
@@ -5706,6 +5796,40 @@ export function EstoqueTab({ data, onRefresh, showAlert, showConfirm }: CommonTa
 
   const handleConfirmarRecebimento = async () => {
     if (!itemAlvo) return;
+    const saldoAntes = Number(itemAlvo.quantidade || 0);
+    const saldoDepois = Number((saldoAntes + Number(qtdCompra || 0)).toFixed(2));
+    const valorCompraTotal = Number(qtdCompra || 0) * Number(custoCompra || 0);
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: 'Confirmar recebimento de compra',
+      targetName: itemAlvo.nome,
+      summary: lancarCaixa
+        ? 'O saldo será acrescido e a despesa será lançada automaticamente no Caixa.'
+        : 'O saldo de estoque será acrescido sem lançamento automático no Caixa.',
+      severity: lancarCaixa ? 'warning' : 'normal',
+      changes: [
+        {
+          label: 'Saldo em estoque',
+          before: `${saldoAntes} ${itemAlvo.unidade_medida || ''}`.trim(),
+          after: `${saldoDepois} ${itemAlvo.unidade_medida || ''}`.trim(),
+          tone: 'grant'
+        },
+        {
+          label: 'Custo unitário',
+          before: formatCurrencyBR(itemAlvo.custo_unitario),
+          after: formatCurrencyBR(custoCompra),
+          tone: 'neutral'
+        },
+        {
+          label: 'Saída no Caixa',
+          before: 'Sem lançamento',
+          after: lancarCaixa ? formatCurrencyBR(valorCompraTotal) : 'Não lançar',
+          tone: lancarCaixa ? 'revoke' : 'neutral'
+        }
+      ],
+      confirmLabel: 'Confirmar recebimento'
+    });
+    if (!confirmed) return;
+
     try {
       const payload: any = {
         id_estoque: itemAlvo.id,
@@ -5753,32 +5877,51 @@ export function EstoqueTab({ data, onRefresh, showAlert, showConfirm }: CommonTa
     await onRefresh();
   };
 
-  const handleBaixarLote = (item: any, lote: LoteFardoVencimento, e?: React.MouseEvent) => {
+  const handleBaixarLote = async (item: any, lote: LoteFardoVencimento, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    showConfirm(
-      'Baixar / Descartar Fardo do Estoque',
-      `Confirma a baixa integral do fardo "${lote.codigo_lote}" (${lote.quantidade} ${lote.unidade_fardo || item.unidade_medida}) com vencimento em ${lote.data_vencimento}? Esta quantidade será abatida do saldo total do estoque.`,
-      async () => {
-        try {
-          const res = await fetch('/api/v20/estoque/baixar-lote', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              id_estoque: item.id,
-              id_lote: lote.id,
-              quantidade_baixa: lote.quantidade,
-              motivo: 'Baixa por vencimento / uso de fardo'
-            })
-          });
-          const json = await res.json();
-          if (!res.ok) throw new Error(json.erro || 'Erro ao baixar lote');
-          await onRefresh();
-          showAlert('Lote Baixado', `Fardo ${lote.codigo_lote} baixado com sucesso. Saldo restante: ${json.saldoRestante} ${item.unidade_medida}`);
-        } catch (err: any) {
-          showAlert('Erro na Baixa', err.message);
+    const saldoAntes = Number(item.quantidade || 0);
+    const saldoDepois = Math.max(0, Number((saldoAntes - Number(lote.quantidade || 0)).toFixed(2)));
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: 'Confirmar baixa de fardo/lote',
+      targetName: `${item.nome} · ${lote.codigo_lote}`,
+      summary: `Baixa integral do lote com vencimento em ${lote.data_vencimento}.`,
+      severity: 'danger',
+      changes: [
+        {
+          label: 'Saldo do insumo',
+          before: `${saldoAntes} ${item.unidade_medida || ''}`.trim(),
+          after: `${saldoDepois} ${item.unidade_medida || ''}`.trim(),
+          tone: 'danger'
+        },
+        {
+          label: 'Lote / Fardo',
+          before: `${lote.codigo_lote} (${lote.quantidade} ${lote.unidade_fardo || item.unidade_medida || ''})`,
+          after: 'Baixado / Descartado',
+          tone: 'danger'
         }
-      }
-    );
+      ],
+      confirmLabel: 'Confirmar baixa'
+    });
+    if (!confirmed) return;
+
+    try {
+      const res = await fetch('/api/v20/estoque/baixar-lote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id_estoque: item.id,
+          id_lote: lote.id,
+          quantidade_baixa: lote.quantidade,
+          motivo: 'Baixa por vencimento / uso de fardo'
+        })
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.erro || 'Erro ao baixar lote');
+      await onRefresh();
+      showAlert('Lote Baixado', `Fardo ${lote.codigo_lote} baixado com sucesso. Saldo restante: ${json.saldoRestante} ${item.unidade_medida}`);
+    } catch (err: any) {
+      showAlert('Erro na Baixa', err.message);
+    }
   };
 
   const handleAdicionarLoteForm = () => {

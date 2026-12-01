@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   HelpCircle,
+  KeyRound,
   Layers,
   Sparkles,
   X,
@@ -10,8 +11,9 @@ import {
   ExternalLink,
   Search
 } from 'lucide-react';
-import { CustomTabOverride, DEFAULT_TAB_META, TabId } from '../types/erp';
+import { CustomTabOverride, DEFAULT_TAB_META, ERPCompleteData, TabId } from '../types/erp';
 import { useDynamicBranding } from '../shared/hooks/useDynamicBranding';
+import { ModuleAccessQuickModal } from './ModuleAccessQuickModal';
 
 function parseHexToRgbTuple(hex: string): { r: number; g: number; b: number } {
   const clean = String(hex || '#10B981').replace('#', '').trim();
@@ -519,6 +521,10 @@ interface CleanModuleShellProps {
   initialSubTabSlug?: string | null;
   onSubTabChange?: (subTabSlug: string, stageIndex: number) => void;
   tabOverrides?: Record<string, CustomTabOverride>;
+  erpData?: ERPCompleteData | null;
+  currentUser?: any;
+  onRefresh?: () => Promise<void>;
+  onOpenFullPermissions?: () => void;
   children: React.ReactNode;
 }
 
@@ -528,6 +534,10 @@ export const CleanModuleShell: React.FC<CleanModuleShellProps> = ({
   initialSubTabSlug,
   onSubTabChange,
   tabOverrides,
+  erpData,
+  currentUser,
+  onRefresh,
+  onOpenFullPermissions,
   children
 }) => {
   const activeMenuTheme = useMemo(
@@ -549,6 +559,7 @@ export const CleanModuleShell: React.FC<CleanModuleShellProps> = ({
   const [selectedStageIndex, setSelectedStageIndex] = useState<number>(0);
   const [showAllStages, setShowAllStages] = useState<boolean>(false);
   const [helpOpen, setHelpOpen] = useState<boolean>(false);
+  const [accessModalOpen, setAccessModalOpen] = useState<boolean>(false);
   const [showDetailedDescriptions, setShowDetailedDescriptions] = useState<boolean>(false);
   const [detectedSectionCount, setDetectedSectionCount] = useState<number>(1);
   const contentContainerRef = useRef<HTMLDivElement | null>(null);
@@ -572,6 +583,7 @@ export const CleanModuleShell: React.FC<CleanModuleShellProps> = ({
   useEffect(() => {
     setShowAllStages(false);
     setHelpOpen(false);
+    setAccessModalOpen(false);
     let nextIdx = 0;
     if (initialSubTabSlug) {
       const foundIdx = guide.subTabs.findIndex(
@@ -675,19 +687,37 @@ export const CleanModuleShell: React.FC<CleanModuleShellProps> = ({
             {customLabel || guide.title}
           </h1>
 
-          <button
-            type="button"
-            onClick={() => setHelpOpen((prev) => !prev)}
-            className={`p-2 rounded-lg border text-xs inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
-              helpOpen
-                ? 'bg-[#181D28] border-slate-600 text-white'
-                : 'bg-transparent border-transparent text-slate-400 hover:text-white hover:bg-white/[0.04]'
-            }`}
-            title="Ajuda rápida desta tela"
-            aria-label="Ajuda rápida desta tela"
-          >
-            <HelpCircle className="w-4 h-4 shrink-0" />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {erpData && (
+              <button
+                type="button"
+                onClick={() => setAccessModalOpen(true)}
+                className={`p-2 rounded-lg border text-xs inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                  accessModalOpen
+                    ? 'bg-[#181D28] border-slate-600 text-white'
+                    : 'bg-transparent border-transparent text-slate-400 hover:text-white hover:bg-white/[0.04]'
+                }`}
+                title="Quem acessa e edita esta tela"
+                aria-label="Quem acessa e edita esta tela"
+              >
+                <KeyRound className="w-4 h-4 shrink-0" />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setHelpOpen((prev) => !prev)}
+              className={`p-2 rounded-lg border text-xs inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                helpOpen
+                  ? 'bg-[#181D28] border-slate-600 text-white'
+                  : 'bg-transparent border-transparent text-slate-400 hover:text-white hover:bg-white/[0.04]'
+              }`}
+              title="Ajuda rápida desta tela"
+              aria-label="Ajuda rápida desta tela"
+            >
+              <HelpCircle className="w-4 h-4 shrink-0" />
+            </button>
+          </div>
         </div>
 
         {showTopSubTabs && (
@@ -817,6 +847,19 @@ export const CleanModuleShell: React.FC<CleanModuleShellProps> = ({
       <div ref={contentContainerRef} className="w-full max-w-full overflow-x-hidden">
         {children}
       </div>
+
+      {erpData && (
+        <ModuleAccessQuickModal
+          open={accessModalOpen}
+          onClose={() => setAccessModalOpen(false)}
+          activeTab={activeTab}
+          moduleTitle={customLabel || guide.title}
+          data={erpData}
+          currentUser={currentUser}
+          onRefresh={onRefresh}
+          onOpenFullPermissions={onOpenFullPermissions}
+        />
+      )}
     </div>
   );
 };

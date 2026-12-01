@@ -23,6 +23,7 @@ import {
   RelatorioFechamentoCaixaDiario
 } from '../types/erp';
 import { evaluateMathExpression } from './UrutauShared';
+import { requestSensitiveChangeConfirm } from './SensitiveChangeConfirm';
 
 interface FechamentoCaixaDiarioPanelProps {
   data: ERPCompleteData;
@@ -555,32 +556,55 @@ export function FechamentoCaixaDiarioPanel({
     }
   };
 
-  const handleExcluirCategoria = (item: ItemRelatorioFechamentoCaixa) => {
-    showConfirm(
-      'Excluir Categoria do Relatório de Fechamento',
-      `Deseja remover a categoria "${item.nome}" do modelo de fechamento diário de caixa?`,
-      async () => {
-        setSalvando(true);
-        try {
-          const res = await fetch('/api/v20/caixa/categorias-fechamento/excluir', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id: item.categoria_id })
-          });
-          const json = await res.json();
-          if (!res.ok || !json.ok) throw new Error(json.erro || 'Erro ao excluir categoria');
-          setItensRelatorio((prev) => prev.filter((x) => x.categoria_id !== item.categoria_id));
-          await onRefresh();
-        } catch (e: any) {
-          showAlert('Erro ao Excluir Categoria', e.message);
-        } finally {
-          setSalvando(false);
-        }
-      }
-    );
+  const handleExcluirCategoria = async (item: ItemRelatorioFechamentoCaixa) => {
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: 'Confirmar exclusão de categoria de fechamento',
+      targetName: item.nome,
+      summary: 'A categoria será removida do modelo de fechamento diário de caixa.',
+      severity: 'danger',
+      changes: [
+        { label: 'Categoria', before: `${item.nome} (${item.tipo})`, after: 'Removida', tone: 'danger' }
+      ],
+      confirmLabel: 'Excluir categoria'
+    });
+    if (!confirmed) return;
+
+    setSalvando(true);
+    try {
+      const res = await fetch('/api/v20/caixa/categorias-fechamento/excluir', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: item.categoria_id })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.erro || 'Erro ao excluir categoria');
+      setItensRelatorio((prev) => prev.filter((x) => x.categoria_id !== item.categoria_id));
+      await onRefresh();
+    } catch (e: any) {
+      showAlert('Erro ao Excluir Categoria', e.message);
+    } finally {
+      setSalvando(false);
+    }
   };
 
   const handleSalvarModeloCategoriasPadrao = async () => {
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: 'Confirmar alteração do padrão de fechamento',
+      targetName: `${itensRelatorio.length} categoria(s) configurada(s)`,
+      summary: 'Este conjunto de categorias e fontes será salvo como modelo padrão para futuros fechamentos.',
+      severity: 'normal',
+      changes: [
+        {
+          label: 'Modelo padrão',
+          before: 'Configuração anterior',
+          after: `${itensRelatorio.length} categoria(s) salva(s)`,
+          tone: 'grant'
+        }
+      ],
+      confirmLabel: 'Salvar padrão'
+    });
+    if (!confirmed) return;
+
     setSalvando(true);
     try {
       const categoriasLote = itensRelatorio.map((it, idx) => ({
@@ -614,6 +638,48 @@ export function FechamentoCaixaDiarioPanel({
   };
 
   const handleSalvarFechamentoDiario = async (registrarEmMassaNoCaixa: boolean) => {
+    const fechamentoAnterior = (data.fechamentosCaixaDiarios || []).find(
+      (f: any) => Number(f.id) === Number(fechamentoCarregadoId)
+    );
+    const confirmed = await requestSensitiveChangeConfirm({
+      title: registrarEmMassaNoCaixa
+        ? 'Confirmar fechamento diário e lançamento em massa no Caixa'
+        : 'Confirmar gravação do fechamento diário',
+      targetName: `Data ${dataFechamento} · Turno ${turnoFechamento}`,
+      summary: registrarEmMassaNoCaixa
+        ? 'Além de gravar o relatório, os valores consolidados serão lançados diretamente no Livro Caixa.'
+        : 'Revise os totais apurados antes de gravar o fechamento no histórico financeiro.',
+      severity: registrarEmMassaNoCaixa ? 'warning' : 'normal',
+      changes: [
+        {
+          label: 'Total Entradas',
+          before: fechamentoAnterior ? formatBRL(Number(fechamentoAnterior.total_entradas || 0)) : 'Novo fechamento',
+          after: formatBRL(totaisFechamentoAtual.entradas),
+          tone: 'grant'
+        },
+        {
+          label: 'Total Saídas',
+          before: fechamentoAnterior ? formatBRL(Number(fechamentoAnterior.total_saidas || 0)) : 'Novo fechamento',
+          after: formatBRL(totaisFechamentoAtual.saidas),
+          tone: 'revoke'
+        },
+        {
+          label: 'Saldo Líquido',
+          before: fechamentoAnterior ? formatBRL(Number(fechamentoAnterior.saldo_liquido || 0)) : 'Novo fechamento',
+          after: formatBRL(totaisFechamentoAtual.saldo),
+          tone: totaisFechamentoAtual.saldo < 0 ? 'danger' : 'grant'
+        },
+        {
+          label: 'Livro Caixa',
+          before: 'Sem lançamento em massa',
+          after: registrarEmMassaNoCaixa ? `Lançar em massa (${modoLancamentoMassa})` : 'Apenas relatório',
+          tone: registrarEmMassaNoCaixa ? 'revoke' : 'neutral'
+        }
+      ],
+      confirmLabel: registrarEmMassaNoCaixa ? 'Confirmar e lançar no Caixa' : 'Confirmar fechamento'
+    });
+    if (!confirmed) return;
+
     setSalvando(true);
     try {
       const res = await fetch('/api/v20/caixa/fechamento-diario/salvar', {

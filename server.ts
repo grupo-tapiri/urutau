@@ -39,6 +39,19 @@ import {
   registerZeroTrustMiddlewareAndRoutes,
   resolveEmpresaPerimeterConfig
 } from './src/server/controllers/securityAndZeroTrustController.ts';
+import {
+  escapeHtmlStrict,
+  parseStrictBodyOrReject,
+  reconcileOfflineComandaZeroTrust,
+  stampAuditEntryWithChain,
+  strictAlterarLicencaSchema,
+  strictAlterarSenhaMestraSchema,
+  strictSalvarAcessoSchema,
+  strictSalvarCaixaSchema,
+  strictSalvarEstoqueSchema,
+  strictSalvarPdvProdutoSchema,
+  validateSafeExternalUrl
+} from './src/server/services/securityHardeningService.ts';
 import { registerAllIsolatedMotors } from './src/server/motors/index.ts';
 import {
   BootStage,
@@ -221,6 +234,13 @@ export interface UrutauSessionPayload {
   emps: number[];
   super: boolean;
   exp: number;
+  sv?: number;
+}
+
+function revogarSessoesUsuario(usuarioObj: any): void {
+  if (!usuarioObj) return;
+  usuarioObj.session_version = Number(usuarioObj.session_version || 1) + 1;
+  usuarioObj.sessao_revogada_em_utc = new Date().toISOString();
 }
 
 export function criarTokenSessaoAssinado(payload: UrutauSessionPayload): string {
@@ -253,7 +273,7 @@ function verificarTokenSessaoAssinado(rawToken: string): UrutauSessionPayload | 
   }
 }
 
-function emitirSessaoAssinada(res: Response, usuario: any, empresaAtivaId: number): string {
+function emitirSessaoAssinada(res: Response, usuario: any, empresaAtivaId: number, req?: Request): string {
   const isSuper =
     Number(usuario?.id) === 1 &&
     (String(usuario?.tipo || '').toLowerCase().includes('super') ||
@@ -261,6 +281,10 @@ function emitirSessaoAssinada(res: Response, usuario: any, empresaAtivaId: numbe
   const emps = Array.isArray(usuario?.empresas_ids)
     ? usuario.empresas_ids.map(Number).filter((n: number) => n > 0)
     : [Number(empresaAtivaId || 1)];
+  const currentUserRecord = Array.isArray(db?.usuarios)
+    ? db.usuarios.find((u: any) => Number(u.id) === Number(usuario?.id || 0))
+    : null;
+  const sessionVersion = Number(currentUserRecord?.session_version || usuario?.session_version || 1);
   const payload: UrutauSessionPayload = {
     uid: Number(usuario?.id || 1),
     nome: String(usuario?.nome || 'Operador'),
@@ -269,25 +293,56 @@ function emitirSessaoAssinada(res: Response, usuario: any, empresaAtivaId: numbe
     emp: Number(empresaAtivaId || emps[0] || 1),
     emps: emps.length > 0 ? emps : [Number(empresaAtivaId || 1)],
     super: isSuper,
-    exp: Date.now() + 12 * 60 * 60 * 1000
+    exp: Date.now() + 12 * 60 * 60 * 1000,
+    sv: sessionVersion
   };
   const token = criarTokenSessaoAssinado(payload);
-  res.setHeader(
-    'Set-Cookie',
-    `urutau_session=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=43200`
-  );
+  const forwardedProto = String(req?.headers?.['x-forwarded-proto'] || '').toLowerCase();
+  const isSecureContext =
+    Boolean(req?.secure) ||
+    forwardedProto.includes('https') ||
+    process.env.NODE_ENV === 'production';
+  const cookieAttrs = [
+    `urutau_session=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    'Max-Age=43200'
+  ];
+  if (isSecureContext) {
+    cookieAttrs.push('Secure');
+  }
+  res.setHeader('Set-Cookie', cookieAttrs.join('; '));
   return token;
+}
+
+function validarSessaoNaoRevogada(sessao: UrutauSessionPayload | null): UrutauSessionPayload | null {
+  if (!sessao) return null;
+  if (Array.isArray(db?.usuarios)) {
+    const matched = db.usuarios.find((u: any) => Number(u.id) === Number(sessao.uid));
+    if (matched) {
+      if (matched.arquivado_legal === true) return null;
+      const currentSv = Number(matched.session_version || 1);
+      if (
+        (sessao.sv !== undefined && Number(sessao.sv) !== currentSv) ||
+        (sessao.sv === undefined && currentSv > 1)
+      ) {
+        return null;
+      }
+    }
+  }
+  return sessao;
 }
 
 function extrairSessaoRequisicao(req: Request): UrutauSessionPayload | null {
   const authHeader = String(req.headers.authorization || '').trim();
   if (authHeader.toLowerCase().startsWith('bearer ')) {
-    const t = verificarTokenSessaoAssinado(authHeader.slice(7).trim());
+    const t = validarSessaoNaoRevogada(verificarTokenSessaoAssinado(authHeader.slice(7).trim()));
     if (t) return t;
   }
   const customHeader = String(req.headers['x-urutau-session'] || '').trim();
   if (customHeader) {
-    const t = verificarTokenSessaoAssinado(customHeader);
+    const t = validarSessaoNaoRevogada(verificarTokenSessaoAssinado(customHeader));
     if (t) return t;
   }
   const cookieHeader = String(req.headers.cookie || '');
@@ -295,7 +350,7 @@ function extrairSessaoRequisicao(req: Request): UrutauSessionPayload | null {
     const match = cookieHeader.match(/(?:^|;\s*)urutau_session=([^;]+)/);
     if (match && match[1]) {
       try {
-        const t = verificarTokenSessaoAssinado(decodeURIComponent(match[1]));
+        const t = validarSessaoNaoRevogada(verificarTokenSessaoAssinado(decodeURIComponent(match[1])));
         if (t) return t;
       } catch {}
     }
@@ -345,7 +400,8 @@ registerZeroTrustMiddlewareAndRoutes({
   extractSessionFn: extrairSessaoRequisicao,
   getLegacyDb: () => db,
   saveLegacyDb: () => saveDbToDisk(),
-  backupEncryptionSecret: process.env.BACKUP_ENCRYPTION_KEY || instanceKeys.aesSecret
+  backupEncryptionSecret: process.env.BACKUP_ENCRYPTION_KEY || instanceKeys.aesSecret,
+  registerAuditLog: registrarAuditLog
 });
 
 registerHybridStorageRoutes({
@@ -2466,7 +2522,7 @@ async function registrarAuditLog(
   extraMeta?: Record<string, any>
 ) {
   if (!db) return;
-  const logEntry = {
+  const baseEntry = {
     id: nextId(db.audit_logs),
     id_empresa: extraMeta?.id_empresa || 1,
     usuario_id: extraMeta?.usuario_id || 1,
@@ -2487,6 +2543,7 @@ async function registrarAuditLog(
     dispositivo: extraMeta?.dispositivo || 'Web/PWA',
     criado_em: new Date().toISOString()
   };
+  const logEntry = stampAuditEntryWithChain(baseEntry, db.audit_logs);
   db.audit_logs.unshift(logEntry);
   if (db.audit_logs.length > 800) db.audit_logs.length = 800;
   saveDbToDisk();
@@ -2943,7 +3000,7 @@ app.post(['/api/v31/auth/desbloquear', '/api/v31/auth/validar-acesso'], async (r
             (Array.isArray(copia.empresas_ids) && copia.empresas_ids.length > 0
               ? Number(copia.empresas_ids[0])
               : 1);
-          const sessaoToken = emitirSessaoAssinada(res, copia, empresaAtivaId);
+          const sessaoToken = emitirSessaoAssinada(res, copia, empresaAtivaId, req);
           const perimeter = await resolveEmpresaPerimeterConfig({
             engine: getPostgresEngine(),
             legacyDb: db,
@@ -3021,7 +3078,7 @@ app.post(['/api/v31/auth/desbloquear', '/api/v31/auth/validar-acesso'], async (r
         (Array.isArray(copia.empresas_ids) && copia.empresas_ids.length > 0
           ? Number(copia.empresas_ids[0])
           : 1);
-      const sessaoToken = emitirSessaoAssinada(res, copia, empresaAtivaId);
+      const sessaoToken = emitirSessaoAssinada(res, copia, empresaAtivaId, req);
       const perimeter = await resolveEmpresaPerimeterConfig({
         engine: getPostgresEngine(),
         legacyDb: db,
@@ -3052,7 +3109,7 @@ app.post(['/api/v31/auth/desbloquear', '/api/v31/auth/validar-acesso'], async (r
               Array.isArray(copia.empresas_ids) && copia.empresas_ids.length > 0
                 ? Number(copia.empresas_ids[0])
                 : 1;
-            const sessaoToken = emitirSessaoAssinada(res, copia, empresaAtivaId);
+            const sessaoToken = emitirSessaoAssinada(res, copia, empresaAtivaId, req);
             const perimeter = await resolveEmpresaPerimeterConfig({
               engine: getPostgresEngine(),
               legacyDb: db,
@@ -3089,7 +3146,7 @@ app.post(['/api/v31/auth/desbloquear', '/api/v31/auth/validar-acesso'], async (r
       );
       const copia = { ...userMaster };
       delete copia.senha_argon2id;
-      const sessaoToken = emitirSessaoAssinada(res, copia, 1);
+      const sessaoToken = emitirSessaoAssinada(res, copia, 1, req);
       const perimeter = await resolveEmpresaPerimeterConfig({
         engine: getPostgresEngine(),
         legacyDb: db,
@@ -3403,6 +3460,7 @@ app.post('/api/v31/auth/recuperar-senha/confirmar', async (req: Request, res: Re
     if (idxPep >= 0) db.erp_configs[idxPep] = pepEntry;
     else db.erp_configs.push(pepEntry);
 
+    revogarSessoesUsuario(userAlvo);
     passwordRecoveryStore.delete(String(userAlvo.id));
     saveDbToDisk();
 
@@ -3420,7 +3478,7 @@ app.post('/api/v31/auth/recuperar-senha/confirmar', async (req: Request, res: Re
       Array.isArray(copia.empresas_ids) && copia.empresas_ids.length > 0
         ? Number(copia.empresas_ids[0])
         : 1;
-    const sessaoToken = emitirSessaoAssinada(res, copia, empresaAtivaId);
+    const sessaoToken = emitirSessaoAssinada(res, copia, empresaAtivaId, req);
 
     return res.json({
       ok: true,
@@ -3781,7 +3839,7 @@ app.post('/api/v50/auth/validar-token-wpp', async (req: Request, res: Response) 
       });
     }
 
-    const sessaoToken = emitirSessaoAssinada(res, copia, item.empresa_id);
+    const sessaoToken = emitirSessaoAssinada(res, copia, item.empresa_id, req);
 
     await registrarAuditLog(
       user.nome,
@@ -4117,7 +4175,32 @@ app.post(['/api/v50/empresas/salvar', '/api/empresas/salvar'], async (req: Reque
 
 app.post('/api/erp/empresas/alterar-licenca', async (req: Request, res: Response) => {
   try {
-    const { empresa_id, nivel_acesso_licenca, observacao_licenca } = req.body || {};
+    const sessao = extrairSessaoRequisicao(req);
+    if (!sessao || !sessao.super) {
+      res.status(403).json({
+        ok: false,
+        codigo: 'PRIVILEGIO_INSUFICIENTE',
+        erro: 'Apenas o Super Administrador autenticado pode alterar o nivel de licenca.'
+      });
+      return;
+    }
+    const parsedBody = parseStrictBodyOrReject(
+      strictAlterarLicencaSchema,
+      req.body,
+      res,
+      (keys) => {
+        void registrarAuditLog(
+          sessao.nome,
+          'BLOQUEIO_MASS_ASSIGNMENT',
+          `Campos nao permitidos rejeitados em /api/erp/empresas/alterar-licenca: ${keys.join(', ')}`,
+          req.ip,
+          sessao.cargo
+        );
+      }
+    );
+    if (!parsedBody) return;
+
+    const { empresa_id, nivel_acesso_licenca, observacao_licenca } = parsedBody;
     const emp = db.empresas.find((e) => Number(e.id) === Number(empresa_id));
     if (!emp) {
       res.status(404).json({ ok: false, erro: 'Empresa não encontrada.' });
@@ -4832,10 +4915,31 @@ app.post('/api/v50/match/contratar', async (req: Request, res: Response) => {
 
 app.post('/api/v31/auth/alterar-senha-mestra', async (req: Request, res: Response) => {
   try {
-    const { nova_senha } = req.body;
-    if (!nova_senha || String(nova_senha).trim().length < 6) {
-      return res.status(400).json({ erro: 'A nova Senha Mestra deve conter ao menos 6 caracteres.' });
+    const sessao = extrairSessaoRequisicao(req);
+    if (!sessao || !sessao.super) {
+      return res.status(403).json({
+        ok: false,
+        codigo: 'PRIVILEGIO_INSUFICIENTE',
+        erro: 'Apenas o Super Administrador autenticado pode alterar a Senha Mestra.'
+      });
     }
+    const parsedBody = parseStrictBodyOrReject(
+      strictAlterarSenhaMestraSchema,
+      req.body,
+      res,
+      (keys) => {
+        void registrarAuditLog(
+          sessao.nome,
+          'BLOQUEIO_MASS_ASSIGNMENT',
+          `Campos nao permitidos rejeitados em /api/v31/auth/alterar-senha-mestra: ${keys.join(', ')}`,
+          req.ip,
+          sessao.cargo
+        );
+      }
+    );
+    if (!parsedBody) return;
+
+    const { nova_senha } = parsedBody;
     const novoHash = await gerarHashArgon2id(nova_senha);
     const idx = db.erp_configs.findIndex((c) => c.chave === 'admin_master_argon2id');
     const registro = {
@@ -4846,12 +4950,23 @@ app.post('/api/v31/auth/alterar-senha-mestra', async (req: Request, res: Respons
     if (idx >= 0) db.erp_configs[idx] = registro;
     else db.erp_configs.push(registro);
 
+    const masterUser = db.usuarios.find((u) => Number(u.id) === 1);
+    if (masterUser) {
+      masterUser.senha_argon2id = novoHash;
+      revogarSessoesUsuario(masterUser);
+    }
+
     isInitialGeneratedPasswordActive = false;
     runtimeGeneratedMasterPass = null;
 
     saveDbToDisk();
-    await registrarAuditLog('Admin Master', 'ALTERACAO_SENHA_MESTRA_ARGON2ID', 'Hash Argon2id + Pepper recriptografado com sucesso', req.ip, 'Super Admin');
-    res.json({ ok: true, mensagem: 'Senha Mestra recriptografada com Argon2id (m=65536, t=3, p=4) + PEPPER_SECRET!' });
+    const novoTokenMaster = masterUser ? emitirSessaoAssinada(res, masterUser, Number(sessao.emp || 1), req) : undefined;
+    await registrarAuditLog('Admin Master', 'ALTERACAO_SENHA_MESTRA_ARGON2ID', 'Hash Argon2id + Pepper recriptografado e sessoes anteriores revogadas com sucesso', req.ip, 'Super Admin');
+    res.json({
+      ok: true,
+      sessao_token: novoTokenMaster,
+      mensagem: 'Senha Mestra recriptografada com Argon2id (m=65536, t=3, p=4) + PEPPER_SECRET!'
+    });
   } catch (e: any) {
     res.status(500).json({ erro: e.message });
   }
@@ -5391,6 +5506,23 @@ app.post('/api/acessos/salvar-completo', async (req: Request, res: Response) => 
       )
     );
 
+    const parsedBody = parseStrictBodyOrReject(
+      strictSalvarAcessoSchema,
+      req.body,
+      res,
+      (keys) => {
+        void registrarAuditLog(
+          sessao.nome,
+          'BLOQUEIO_MASS_ASSIGNMENT',
+          `Campos nao permitidos rejeitados em /api/acessos/salvar-completo: ${keys.join(', ')}`,
+          req.ip,
+          sessao.cargo,
+          { usuario_id: sessao.uid, id_empresa: sessao.emp }
+        );
+      }
+    );
+    if (!parsedBody) return;
+
     const {
       id,
       nome,
@@ -5409,7 +5541,7 @@ app.post('/api/acessos/salvar-completo', async (req: Request, res: Response) => 
       empresasIds,
       gestor_id,
       gestorId
-    } = req.body;
+    } = parsedBody;
     if (!nome) return res.status(400).json({ erro: 'O nome do colaborador é obrigatório.' });
 
     const targetIdRequested = Number(id || 0);
@@ -5491,26 +5623,38 @@ app.post('/api/acessos/salvar-completo', async (req: Request, res: Response) => 
           const idx = db.usuarios.findIndex((u) => Number(u.id) === targetId);
           if (idx >= 0) {
             nomeAnteriorColaborador = String(db.usuarios[idx].nome || '');
-            const ehMaster = Number(db.usuarios[idx].id) === 1;
+            const anterior = db.usuarios[idx];
+            const ehMaster = Number(anterior.id) === 1;
+            const proximoTipo = ehMaster ? 'Super Admin' : sanitizedTipo || anterior.tipo || 'Colaborador';
+            const proximoEmpresas =
+              resolvedEmpresasIds !== undefined ? resolvedEmpresasIds : anterior.empresas_ids || [];
+            const proximoPermissoes = sanitizedPermissoes || anterior.permissoes_json;
+            const alterouSegurancaOuAcesso =
+              Boolean(senhaHash) ||
+              String(anterior.tipo || '') !== String(proximoTipo) ||
+              JSON.stringify(anterior.empresas_ids || []) !== JSON.stringify(proximoEmpresas) ||
+              JSON.stringify(anterior.permissoes_json || {}) !== JSON.stringify(proximoPermissoes || {});
+
             db.usuarios[idx] = {
-              ...db.usuarios[idx],
+              ...anterior,
               nome,
               telefone: telefone || '',
-              tipo: ehMaster ? 'Super Admin' : sanitizedTipo || db.usuarios[idx].tipo || 'Colaborador',
+              tipo: proximoTipo,
               cargo: cargo || '',
-              foto: foto !== undefined ? foto : db.usuarios[idx].foto,
-              empresas_ids:
-                resolvedEmpresasIds !== undefined
-                  ? resolvedEmpresasIds
-                  : db.usuarios[idx].empresas_ids || [],
+              foto: foto !== undefined ? foto : anterior.foto,
+              empresas_ids: proximoEmpresas,
               gestor_id:
                 resolvedGestorId !== undefined && Number(resolvedGestorId) !== targetId
                   ? resolvedGestorId
                   : null,
               escala_fixa_json: escJson,
-              senha_argon2id: senhaHash || db.usuarios[idx].senha_argon2id,
-              permissoes_json: sanitizedPermissoes || db.usuarios[idx].permissoes_json
+              senha_argon2id: senhaHash || anterior.senha_argon2id,
+              permissoes_json: proximoPermissoes
             };
+            // Artigo 13º: revogacao imediata das sessoes ativas do usuario alvo ao alterar senha/cargo/permissoes/empresas
+            if (alterouSegurancaOuAcesso && Number(targetId) !== Number(sessao.uid)) {
+              revogarSessoesUsuario(db.usuarios[idx]);
+            }
           }
         } else {
           targetId = nextId(db.usuarios);
@@ -5533,13 +5677,13 @@ app.post('/api/acessos/salvar-completo', async (req: Request, res: Response) => 
         }
 
         if (Array.isArray(unidadesIds)) {
-          atualizarVinculoInterno('rel_usuario_unidade', 'usuario_id', 'unidade_id', targetId, unidadesIds);
+          atualizarVinculoInterno('rel_usuario_unidade', 'usuario_id', 'unidade_id', targetId, unidadesIds.map(Number));
         }
         if (Array.isArray(setoresIds)) {
-          atualizarVinculoInterno('rel_usuario_setor', 'usuario_id', 'setor_id', targetId, setoresIds);
+          atualizarVinculoInterno('rel_usuario_setor', 'usuario_id', 'setor_id', targetId, setoresIds.map(Number));
         }
         if (Array.isArray(checklistsIds)) {
-          atualizarVinculoInterno('rel_usuario_checklist', 'usuario_id', 'checklist_id', targetId, checklistsIds);
+          atualizarVinculoInterno('rel_usuario_checklist', 'usuario_id', 'checklist_id', targetId, checklistsIds.map(Number));
         }
 
         const telResolvido = telefone ? resolverTelefoneBanco(telefone).telefoneResolvido : '';
@@ -6982,11 +7126,55 @@ app.post('/api/sites/salvar', async (req: Request, res: Response) => {
 });
 
 app.get('/api/proxy-portal', async (req: Request, res: Response) => {
+  const sessao = extrairSessaoRequisicao(req);
+  if (!sessao) {
+    return res.status(401).json({ ok: false, codigo: 'NAO_AUTENTICADO', erro: 'Sessao autenticada obrigatoria.' });
+  }
   const targetUrl = String(req.query.url || '').trim();
-  const nomePortal = String(req.query.nome || 'Portal Externo');
-  if (!targetUrl) return res.status(400).send('URL ausente');
+  const nomePortal = String(req.query.nome || 'Portal Externo').slice(0, 120);
+  if (!targetUrl) return res.status(400).json({ ok: false, erro: 'URL ausente.' });
 
+  // Lista branca estrita de dominios cadastrados em Portais Externos ativos pelo administrador
+  const allowedHosts = new Set<string>();
+  for (const portal of Array.isArray(db?.sites_portais) ? db.sites_portais : []) {
+    if (portal?.arquivado_legal) continue;
+    try {
+      const pUrl = new URL(String(portal.url || '').trim());
+      if (pUrl.protocol === 'http:' || pUrl.protocol === 'https:') {
+        allowedHosts.add(pUrl.hostname.toLowerCase().replace(/\.$/, ''));
+      }
+    } catch {}
+  }
+
+  const check = await validateSafeExternalUrl(targetUrl, {
+    allowLocalhost: false,
+    allowedHosts
+  });
+
+  if (!check.allowed || !check.normalizedUrl || !check.origin) {
+    await registrarAuditLog(
+      sessao.nome,
+      'BLOQUEIO_SSRF_PROXY_PORTAL',
+      `Tentativa bloqueada no proxy de portais para "${targetUrl}": ${check.reason || 'Destino nao autorizado'}`,
+      extractClientIp(req),
+      sessao.cargo,
+      { usuario_id: sessao.uid, id_empresa: sessao.emp }
+    );
+    return res.status(403).json({
+      ok: false,
+      codigo: 'SSRF_PROXY_BLOQUEADO',
+      erro: check.reason || 'URL bloqueada pela politica Anti-SSRF e lista branca de portais.'
+    });
+  }
+
+  const safePortalName = escapeHtmlStrict(nomePortal);
+  const safeNormalizedUrl = escapeHtmlStrict(check.normalizedUrl);
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader(
+    'Content-Security-Policy',
+    `default-src 'none'; style-src 'unsafe-inline'; frame-src ${check.origin}; base-uri 'none'; form-action 'none'`
+  );
   res.send(`<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -7001,10 +7189,10 @@ app.get('/api/proxy-portal', async (req: Request, res: Response) => {
 </head>
 <body>
   <div class="bar">
-    <span>Sessão Isolada Proxy Urutau (Art. 10): <strong>${nomePortal.replace(/</g, '&lt;')}</strong></span>
-    <span class="badge">${targetUrl.replace(/</g, '&lt;')}</span>
+    <span>Sessão Isolada Proxy Urutau (Art. 24º): <strong>${safePortalName}</strong></span>
+    <span class="badge">${safeNormalizedUrl}</span>
   </div>
-  <iframe src="${targetUrl.replace(/"/g, '&quot;')}" sandbox="allow-scripts allow-same-origin allow-forms"></iframe>
+  <iframe src="${safeNormalizedUrl}" referrerpolicy="no-referrer" sandbox="allow-scripts allow-forms"></iframe>
 </body>
 </html>`);
 });
@@ -7015,15 +7203,32 @@ app.post('/api/v20/caixa/salvar', async (req: Request, res: Response) => {
     if (!sessao) {
       return res.status(401).json({ ok: false, erro: 'Sessao invalida.' });
     }
-    const { id, data, tipo, categoria, descricao, expressao, valor, unidade_id } = req.body;
+    const parsedBody = parseStrictBodyOrReject(
+      strictSalvarCaixaSchema,
+      req.body,
+      res,
+      (keys) => {
+        void registrarAuditLog(
+          sessao.nome,
+          'BLOQUEIO_MASS_ASSIGNMENT',
+          `Campos nao permitidos rejeitados em /api/v20/caixa/salvar: ${keys.join(', ')}`,
+          req.ip,
+          sessao.cargo,
+          { usuario_id: sessao.uid, id_empresa: sessao.emp }
+        );
+      }
+    );
+    if (!parsedBody) return;
+
+    const { id, data, tipo, categoria, descricao, expressao, valor, unidade_id } = parsedBody;
     if (!descricao || !String(descricao).trim()) {
       return res.status(400).json({ erro: 'Informe a descrição do lançamento de caixa.' });
     }
 
     const valorCentavos = reaisToCentavos(valor);
     const valorExatoReais = centavosToReais(valorCentavos);
-    const tipoValido: 'Entrada' | 'Saída' = tipo === 'Saída' ? 'Saída' : 'Entrada';
-    const empIdAutorizado = sessao.super ? Number(req.body?.empresa_id || sessao.emp || 1) : Number(sessao.emp || 1);
+    const tipoValido: 'Entrada' | 'Saída' = tipo === 'Saída' || tipo === 'Saida' ? 'Saída' : 'Entrada';
+    const empIdAutorizado = sessao.super ? Number(parsedBody.empresa_id || sessao.emp || 1) : Number(sessao.emp || 1);
     const unidId = Math.max(1, Math.trunc(Number(unidade_id || 1)));
     const nowUtc = new Date().toISOString();
     const dataRef = data || getTodayISO();
@@ -7505,7 +7710,24 @@ app.post('/api/v20/estoque/salvar', async (req: Request, res: Response) => {
     if (!sessao) {
       return res.status(401).json({ ok: false, erro: 'Sessao invalida.' });
     }
-    const { id, nome, insumo, categoria, quantidade, unidade_medida, unidade, estoque_minimo, minimo, custo_unitario, em_compras, fornecedor } = req.body;
+    const parsedBody = parseStrictBodyOrReject(
+      strictSalvarEstoqueSchema,
+      req.body,
+      res,
+      (keys) => {
+        void registrarAuditLog(
+          sessao.nome,
+          'BLOQUEIO_MASS_ASSIGNMENT',
+          `Campos nao permitidos rejeitados em /api/v20/estoque/salvar: ${keys.join(', ')}`,
+          req.ip,
+          sessao.cargo,
+          { usuario_id: sessao.uid, id_empresa: sessao.emp }
+        );
+      }
+    );
+    if (!parsedBody) return;
+
+    const { id, nome, insumo, categoria, quantidade, unidade_medida, unidade, estoque_minimo, minimo, custo_unitario, em_compras, fornecedor } = parsedBody;
     const nomeResolvido = String(nome || insumo || '').trim();
     if (!nomeResolvido) return res.status(400).json({ erro: 'Informe o nome do insumo.' });
 
@@ -7519,7 +7741,7 @@ app.post('/api/v20/estoque/salvar', async (req: Request, res: Response) => {
     const saldoMili = Math.round(qtdNum * 1000);
     const minMili = Math.round(minNum * 1000);
     const unidMedidaFinal = String(unidade_medida || unidade || 'kg').trim();
-    const empIdAutorizado = sessao.super ? Number(req.body?.empresa_id || sessao.emp || 1) : Number(sessao.emp || 1);
+    const empIdAutorizado = sessao.super ? Number(parsedBody.empresa_id || sessao.emp || 1) : Number(sessao.emp || 1);
     const flagCompras = em_compras !== undefined ? !!em_compras : saldoMili <= minMili && minMili > 0;
 
     let itemIdSalvo = Number(id || 0);
@@ -9647,6 +9869,7 @@ rotasArquivamento.forEach(({ rota, tabela }) => {
                   (nomeLower && String(u.nome || '').trim().toLowerCase() === nomeLower)
                 ) {
                   u.arquivado_legal = true;
+                  revogarSessoesUsuario(u);
                 }
               }
               for (const f of db.freelancers || []) {
@@ -9661,6 +9884,7 @@ rotasArquivamento.forEach(({ rota, tabela }) => {
                 }
               }
             } else if (tabFinal === 'usuarios') {
+              revogarSessoesUsuario(item);
               for (const c of db.cadastros_pessoas || []) {
                 if (
                   Number(c.usuario_sistema_id) === targetId ||
@@ -12130,6 +12354,12 @@ app.post('/api/lan/espelhar-da-vps', async (req: Request, res: Response) => {
 
 app.post('/api/lan/reconciliar-lote', async (req: Request, res: Response) => {
   try {
+    const sessao = extrairSessaoRequisicao(req);
+    if (!sessao) {
+      res.status(401).json({ ok: false, codigo: 'NAO_AUTENTICADO', erro: 'Sessao autenticada obrigatoria.' });
+      return;
+    }
+
     const { operacoes, disparar_envio_para_vps, vps_url } = req.body || {};
 
     if (disparar_envio_para_vps === true) {
@@ -12141,8 +12371,21 @@ app.post('/api/lan/reconciliar-lote', async (req: Request, res: Response) => {
         res.json({ ok: true, reconciliados: 0, mensagem: 'Nenhuma operação pendente no servidor local.' });
         return;
       }
-      if (!alvoVps.startsWith('http')) {
-        res.status(400).json({ ok: false, erro: 'Informe a URL da VPS para enviar o lote reconciliado.' });
+      const vpsCheck = await validateSafeExternalUrl(alvoVps, { allowLocalhost: false });
+      if (!vpsCheck.allowed) {
+        await registrarAuditLog(
+          sessao.nome,
+          'BLOQUEIO_SSRF_RECONCILIACAO_LAN',
+          `URL de VPS bloqueada em /api/lan/reconciliar-lote: ${alvoVps} (${vpsCheck.reason || 'SSRF'})`,
+          extractClientIp(req),
+          sessao.cargo,
+          { usuario_id: sessao.uid, id_empresa: sessao.emp }
+        );
+        res.status(403).json({
+          ok: false,
+          codigo: 'SSRF_DESTINO_BLOQUEADO',
+          erro: vpsCheck.reason || 'URL da VPS rejeitada pela politica Anti-SSRF.'
+        });
         return;
       }
       const resp = await fetch(`${alvoVps}/api/lan/reconciliar-lote`, {
@@ -12181,14 +12424,44 @@ app.post('/api/lan/reconciliar-lote', async (req: Request, res: Response) => {
 
     const uuidsJaAplicados = new Set((db.lan_outbox_sync || []).map((o: any) => String(o.op_uuid)));
     let aplicados = 0;
+    const alertasDivergencia: string[] = [];
 
     for (const op of operacoes) {
       const uuid = String(op?.op_uuid || '');
       if (!uuid || uuidsJaAplicados.has(uuid)) continue;
+
+      const opEmpId = sessao.super
+        ? Number(op?.empresa_id || op?.payload?.comanda?.empresa_id || sessao.emp || 1)
+        : Number(sessao.emp || 1);
+      if (!sessao.super && !sessao.emps.includes(opEmpId) && sessao.emp !== opEmpId) {
+        alertasDivergencia.push(`Operacao offline ${uuid} bloqueada: empresa #${opEmpId} fora do escopo do operador.`);
+        continue;
+      }
+
       uuidsJaAplicados.add(uuid);
 
+      let payloadConsolidado = op.payload;
       if (op.tipo === 'PDV_COMANDA_SNAPSHOT' && op.payload?.comanda) {
-        const com = op.payload.comanda;
+        // Artigo 22º: reconciliacao Zero-Trust recalculando precos, descontos e totais no servidor
+        const rec = reconcileOfflineComandaZeroTrust({
+          rawComanda: op.payload.comanda,
+          catalogProducts: db.pdv_produtos || [],
+          operator: sessao,
+          authorizedEmpresaId: opEmpId
+        });
+        const com = rec.sanitizedComanda;
+        payloadConsolidado = { ...op.payload, comanda: com };
+        if (rec.hadTamperingOrDrift) {
+          alertasDivergencia.push(...rec.divergencias);
+          await registrarAuditLog(
+            sessao.nome,
+            'ALERTA_DIVERGENCIA_PDV_OFFLINE',
+            `Reconciliacao offline (${uuid}): ${rec.divergencias.join(' | ')}`,
+            extractClientIp(req),
+            sessao.cargo,
+            { usuario_id: sessao.uid, id_empresa: opEmpId }
+          );
+        }
         const idx = db.pdv_comandas.findIndex((c: any) => c.op_uuid === com.op_uuid || Number(c.id) === Number(com.id));
         if (idx >= 0) {
           db.pdv_comandas[idx] = { ...db.pdv_comandas[idx], ...com };
@@ -12201,14 +12474,24 @@ app.post('/api/lan/reconciliar-lote', async (req: Request, res: Response) => {
         for (const cx of op.payload.lancamentos_caixa) {
           const dupCx = db.erp_caixa.some((e: any) => e.op_uuid && e.op_uuid === cx.op_uuid);
           if (!dupCx) {
-            db.erp_caixa.unshift({ ...cx, id: nextId(db.erp_caixa) });
+            const valorCentavosSeguro = reaisToCentavos(cx.valor ?? 0);
+            db.erp_caixa.unshift({
+              ...cx,
+              id: nextId(db.erp_caixa),
+              empresa_id: opEmpId,
+              valor_centavos: valorCentavosSeguro,
+              valor: centavosToReais(valorCentavosSeguro),
+              arquivado_legal: false
+            });
           }
         }
       }
 
       if (Array.isArray(op.payload?.baixas_estoque)) {
         for (const bx of op.payload.baixas_estoque) {
-          const itemEst = db.erp_estoque.find((e: any) => Number(e.id) === Number(bx.estoque_item_id));
+          const itemEst = db.erp_estoque.find(
+            (e: any) => Number(e.id) === Number(bx.estoque_item_id) && Number(e.empresa_id || 1) === opEmpId
+          );
           if (itemEst) {
             itemEst.quantidade = Math.max(0, Number((Number(itemEst.quantidade || 0) - Number(bx.qtd_baixada || 0)).toFixed(3)));
           }
@@ -12219,8 +12502,8 @@ app.post('/api/lan/reconciliar-lote', async (req: Request, res: Response) => {
         id: nextId(db.lan_outbox_sync),
         op_uuid: uuid,
         tipo: op.tipo || 'RECONCILIADO_LAN',
-        empresa_id: Number(op.empresa_id || 1),
-        payload: op.payload,
+        empresa_id: opEmpId,
+        payload: payloadConsolidado,
         status: 'sincronizado',
         criado_em: op.criado_em || new Date().toISOString(),
         sincronizado_em: new Date().toISOString()
@@ -12234,7 +12517,12 @@ app.post('/api/lan/reconciliar-lote', async (req: Request, res: Response) => {
     await cacheERP.invalidatePrefix('erp:');
     sseBroker.emit('pdv.comanda_atualizada', { reconciliados: aplicados });
     sseBroker.emit('caixa.movimentacao_registrada', { reconciliados: aplicados });
-    res.json({ ok: true, aplicados, ultima_reconciliacao_em: db.lan_hub_config.ultima_reconciliacao_em });
+    res.json({
+      ok: true,
+      aplicados,
+      divergencias_detectadas: alertasDivergencia,
+      ultima_reconciliacao_em: db.lan_hub_config.ultima_reconciliacao_em
+    });
   } catch (e: any) {
     res.status(500).json({ ok: false, erro: e.message });
   }
@@ -12242,6 +12530,28 @@ app.post('/api/lan/reconciliar-lote', async (req: Request, res: Response) => {
 
 app.post('/api/pdv/produtos/salvar', async (req: Request, res: Response) => {
   try {
+    const sessao = extrairSessaoRequisicao(req);
+    if (!sessao) {
+      res.status(401).json({ ok: false, erro: 'Sessao autenticada obrigatoria.' });
+      return;
+    }
+    const parsedBody = parseStrictBodyOrReject(
+      strictSalvarPdvProdutoSchema,
+      req.body,
+      res,
+      (keys) => {
+        void registrarAuditLog(
+          sessao.nome,
+          'BLOQUEIO_MASS_ASSIGNMENT',
+          `Campos nao permitidos rejeitados em /api/pdv/produtos/salvar: ${keys.join(', ')}`,
+          req.ip,
+          sessao.cargo,
+          { usuario_id: sessao.uid, id_empresa: sessao.emp }
+        );
+      }
+    );
+    if (!parsedBody) return;
+
     const {
       id,
       codigo,
@@ -12254,14 +12564,14 @@ app.post('/api/pdv/produtos/salvar', async (req: Request, res: Response) => {
       disponivel,
       unidade_id,
       empresa_id
-    } = req.body || {};
+    } = parsedBody;
 
     if (!nome || String(nome).trim().length < 2) {
       res.status(400).json({ ok: false, erro: 'Informe o nome do produto do cardápio.' });
       return;
     }
     if (!Array.isArray(db.pdv_produtos)) db.pdv_produtos = [];
-    const empId = Number(empresa_id || unidade_id || 1);
+    const empId = sessao.super ? Number(empresa_id || sessao.emp || 1) : Number(sessao.emp || 1);
     const unidId = Number(unidade_id || 1);
 
     let salvo: any = null;
@@ -12272,9 +12582,10 @@ app.post('/api/pdv/produtos/salvar', async (req: Request, res: Response) => {
           nome: String(nome).trim(),
           categoria: String(categoria || 'Salão & Cozinha').trim(),
           preco: Math.max(0, Number(preco || 0)),
-          setor_impressao: ['cozinha', 'bar', 'caixa', 'nenhum'].includes(setor_impressao)
-            ? setor_impressao
-            : 'cozinha',
+          setor_impressao:
+            setor_impressao && ['cozinha', 'bar', 'caixa', 'nenhum'].includes(setor_impressao)
+              ? setor_impressao
+              : 'cozinha',
           estoque_item_id: estoque_item_id ? Number(estoque_item_id) : null,
           qtd_baixa_estoque: Math.max(0, Number(qtd_baixa_estoque ?? 1)),
           disponivel: disponivel !== false,
