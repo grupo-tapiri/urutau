@@ -108,8 +108,83 @@ services:
           cpus: "0.50"
           memory: 256M
 
+  reservas-service:
+    build:
+      context: .
+      dockerfile: services/reservas-service/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      RESERVAS_PORT: 4005
+      RESERVAS_DB_PATH: /app/data/reservas-service.db.json
+      EVENT_BROKER_DIR: /app/data/event-broker
+      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:-troque_esta_senha_segura}@rabbitmq:5672
+    volumes:
+      - reservas_data:/app/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+
+  rh-service:
+    build:
+      context: .
+      dockerfile: services/rh-service/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      RH_PORT: 4006
+      RH_DB_PATH: /app/data/rh-service.db.json
+      EVENT_BROKER_DIR: /app/data/event-broker
+      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:-troque_esta_senha_segura}@rabbitmq:5672
+    volumes:
+      - rh_data:/app/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+
+  governanca-service:
+    build:
+      context: .
+      dockerfile: services/governanca-service/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      GOVERNANCA_PORT: 4007
+      GOVERNANCA_DB_PATH: /app/data/governanca-service.db.json
+      EVENT_BROKER_DIR: /app/data/event-broker
+      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:-troque_esta_senha_segura}@rabbitmq:5672
+    volumes:
+      - governanca_data:/app/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+
 volumes:
   pdv_data:
   estoque_data:
   caixa_data:
   escala_data:
+  reservas_data:
+  rh_data:
+  governanca_data:

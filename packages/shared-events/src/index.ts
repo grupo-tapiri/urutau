@@ -32,9 +32,11 @@ export type ServiceName =
   | 'estoque-service'
   | 'caixa-service'
   | 'escala-service'
+  | 'reservas-service'
+  | 'rh-service'
+  | 'governanca-service'
   | 'financeiro-service'
   | 'rh-escalas-service'
-  | 'reservas-service'
   | 'comunicacao-wpp-service'
   | 'compliance-auditoria-service';
 
@@ -99,6 +101,25 @@ export interface PdvOrderCanceledPayload {
   motivo: string;
   operadorId: number;
   itensEstornados: PdvOrderItemContract[];
+}
+
+export interface PdvProductSavedPayload {
+  produtoId: string;
+  codigo: string;
+  nome: string;
+  categoria: string;
+  precoCentavos: number;
+  setorImpressao: 'cozinha' | 'bar' | 'caixa' | 'nenhum';
+  disponivel: boolean;
+  acao: 'criado' | 'atualizado' | 'arquivado';
+}
+
+export interface PdvPrinterUpdatedPayload {
+  impressoraId: string;
+  nome: string;
+  setor: 'cozinha' | 'bar' | 'caixa';
+  tipoConexao: 'rede_tcp_9100' | 'usb_caixa_windows';
+  ativa: boolean;
 }
 
 // ============================================================================
@@ -266,7 +287,7 @@ export interface EscalaShiftCoverageAlertPayload {
 }
 
 // ============================================================================
-// 7. RESERVAS & PORTAL CLIENTE (reservas-service)
+// 7. RESERVAS & SALAO (reservas-service)
 // ============================================================================
 export interface ReservationsBookingConfirmedPayload {
   reservaId: string;
@@ -275,10 +296,118 @@ export interface ReservationsBookingConfirmedPayload {
   clienteTelefone: string;
   dataHora: string;
   pessoas: number;
+  mesa?: string;
+  setorId?: number;
+}
+
+export interface ReservationsBookingCanceledPayload {
+  reservaId: string;
+  unidadeId: number;
+  dataHora: string;
+  motivo: string;
+}
+
+export interface ReservationsBookingSeatedPayload {
+  reservaId: string;
+  unidadeId: number;
+  mesa: string;
+  pessoas: number;
+  sentadoEm: string;
+}
+
+export interface ReservationsFloorMapUpdatedPayload {
+  unidadeId: number;
+  totalMesas: number;
+  atualizadoPorUsuarioId: number;
 }
 
 // ============================================================================
-// 8. COMUNICACAO & WHATSAPP (comunicacao-wpp-service)
+// 8. RH, CARGOS, COLABORADORES & PONTO (rh-service)
+// ============================================================================
+export interface RhRoleSavedPayload {
+  cargoId: string;
+  nome: string;
+  setorId: number;
+  nivelHierarquia: number;
+  salarioBaseCentavos: number;
+  acao: 'criado' | 'atualizado';
+}
+
+export interface RhRoleArchivedPayload {
+  cargoId: string;
+  nome: string;
+  motivo: string;
+}
+
+export interface RhEmployeeSavedPayload {
+  colaboradorId: number;
+  nome: string;
+  cargo: string;
+  unidadeId: number;
+  ativo: boolean;
+  acao: 'criado' | 'atualizado';
+}
+
+export interface RhEmployeeArchivedPayload {
+  colaboradorId: number;
+  nome: string;
+  motivo: string;
+}
+
+export interface RhAttendanceRecordedPayload {
+  registroId: string;
+  colaboradorId: number;
+  unidadeId: number;
+  tipo: 'entrada' | 'saida' | 'intervalo_inicio' | 'intervalo_fim';
+  registradoEm: string;
+  validadoPorGeofence: boolean;
+}
+
+// ============================================================================
+// 9. GOVERNANCA, AUDITORIA IMUTAVEL & PERIMETRO (governanca-service)
+// ============================================================================
+export interface GovernancaAuditRecordedPayload {
+  auditId: string;
+  ator: string;
+  acao: string;
+  detalhes: string;
+  origemServico: ServiceName;
+  hashAnterior: string;
+  hashAtual: string;
+}
+
+export interface GovernancaPerimeterUpdatedPayload {
+  unidadeId: number;
+  latitude: number;
+  longitude: number;
+  allowedRadiusMeters: number;
+  allowedIps: string[];
+  atualizadoPorUsuarioId: number;
+}
+
+export interface GovernancaAccessRequestCreatedPayload {
+  requestId: string;
+  solicitanteId: number;
+  recurso: string;
+  acaoSolicitada: string;
+}
+
+export interface GovernancaAccessRequestDecidedPayload {
+  requestId: string;
+  aprovado: boolean;
+  decididoPorUsuarioId: number;
+  motivo: string;
+}
+
+export interface GovernancaSessionRevokedPayload {
+  usuarioId: number;
+  motivo: string;
+  revogadoPorUsuarioId: number;
+  novaSessionVersion: number;
+}
+
+// ============================================================================
+// 10. COMUNICACAO & WHATSAPP (comunicacao-wpp-service)
 // ============================================================================
 export interface MessagingWhatsappDispatchRequestedPayload {
   destinatarioTelefone: string;
@@ -294,7 +423,7 @@ export interface MessagingWhatsappDeliveredPayload {
 }
 
 // ============================================================================
-// 9. AUDITORIA, LGPD & BACKUPS (compliance-auditoria-service)
+// 11. AUDITORIA, LGPD & BACKUPS (compliance-auditoria-service / governanca-service)
 // ============================================================================
 export interface ComplianceLgpdAnonymizationRequestedPayload {
   titularId: number;
@@ -318,6 +447,8 @@ export interface DomainEventMap {
   'organization.unit.updated': OrganizationUnitUpdatedPayload;
   'pdv.order.paid': PdvOrderPaidPayload;
   'pdv.order.canceled': PdvOrderCanceledPayload;
+  'pdv.product.saved': PdvProductSavedPayload;
+  'pdv.printer.updated': PdvPrinterUpdatedPayload;
   'inventory.stock.debited': InventoryStockDebitedPayload;
   'inventory.stock.insufficient': InventoryStockInsufficientPayload;
   'inventory.stock.replenished': InventoryStockReplenishedPayload;
@@ -334,6 +465,19 @@ export interface DomainEventMap {
   'escala.fixa.atualizada': EscalaFixedScheduleUpdatedPayload;
   'escala.turno.alerta_cobertura': EscalaShiftCoverageAlertPayload;
   'reservations.booking.confirmed': ReservationsBookingConfirmedPayload;
+  'reservations.booking.canceled': ReservationsBookingCanceledPayload;
+  'reservations.booking.seated': ReservationsBookingSeatedPayload;
+  'reservations.floor_map.updated': ReservationsFloorMapUpdatedPayload;
+  'rh.role.saved': RhRoleSavedPayload;
+  'rh.role.archived': RhRoleArchivedPayload;
+  'rh.employee.saved': RhEmployeeSavedPayload;
+  'rh.employee.archived': RhEmployeeArchivedPayload;
+  'rh.attendance.recorded': RhAttendanceRecordedPayload;
+  'governanca.audit.recorded': GovernancaAuditRecordedPayload;
+  'governanca.perimeter.updated': GovernancaPerimeterUpdatedPayload;
+  'governanca.access_request.created': GovernancaAccessRequestCreatedPayload;
+  'governanca.access_request.decided': GovernancaAccessRequestDecidedPayload;
+  'governanca.session.revoked': GovernancaSessionRevokedPayload;
   'messaging.whatsapp.dispatch_requested': MessagingWhatsappDispatchRequestedPayload;
   'messaging.whatsapp.delivered': MessagingWhatsappDeliveredPayload;
   'compliance.lgpd.anonymization_requested': ComplianceLgpdAnonymizationRequestedPayload;

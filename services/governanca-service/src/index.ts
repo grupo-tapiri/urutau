@@ -1,0 +1,183 @@
+import path from 'node:path';
+import express from 'express';
+import { GovernancaDatabase } from './db/governancaDatabase.ts';
+import { GovernancaDurableBrokerClient } from './infra/brokerClient.ts';
+import { GovernancaService } from './governancaService.ts';
+
+const PORT = Number(process.env.GOVERNANCA_PORT || 4007);
+const DB_PATH =
+  process.env.GOVERNANCA_DB_PATH || path.resolve(process.cwd(), 'data/governanca-service.db.json');
+const BROKER_DIR = process.env.EVENT_BROKER_DIR || path.resolve(process.cwd(), 'data/event-broker');
+
+export function createGovernancaApp(service: GovernancaService) {
+  const app = express();
+  app.use(express.json({ limit: '2mb' }));
+
+  // Regra Inegociavel (Art. 1o e Art. 20o): Bloqueio absoluto de DELETE fisico e mutacao de auditoria
+  app.use((req, res, next) => {
+    const method = req.method.toUpperCase();
+    if (method === 'DELETE') {
+      return res.status(405).json({
+        ok: false,
+        codigo: 'DELETE_FISICO_PROIBIDO',
+        erro: 'Exclusao fisica bloqueada (Art. 1o).'
+      });
+    }
+    if ((method === 'PUT' || method === 'PATCH') && req.path.startsWith('/governanca/audit')) {
+      return res.status(405).json({
+        ok: false,
+        codigo: 'AUDITORIA_IMUTAVEL',
+        erro: 'Trilha de auditoria e estritamente append-only (Art. 20o).'
+      });
+    }
+    return next();
+  });
+
+  app.get('/health', (_req, res) => {
+    res.json({ service: 'governanca-service', status: 'ok', timestamp: new Date().toISOString() });
+  });
+
+  app.get('/governanca/status', (req, res) => {
+    const tenantId = Number(req.headers['x-tenant-id'] || req.query.empresa_id || req.query.tenantId || 1);
+    if (tenantId <= 0) return res.status(400).json({ erro: 'tenantId obrigatorio.' });
+    return res.json(service.getSnapshot(tenantId));
+  });
+
+  app.get('/governanca/audit', (req, res) => {
+    const tenantId = Number(req.headers['x-tenant-id'] || req.query.tenantId || 0);
+    if (tenantId <= 0) return res.status(400).json({ erro: 'tenantId obrigatorio.' });
+    return res.json({ ok: true, auditLogs: service.listAuditLogs(tenantId) });
+  });
+
+  app.post('/governanca/audit', async (req, res) => {
+    try {
+      const tenantId = Number(req.headers['x-tenant-id'] || req.body?.tenantId || 0);
+      if (tenantId <= 0) return res.status(400).json({ erro: 'tenantId obrigatorio.' });
+      const record = await service.recordAuditLog({
+        tenantId,
+        ator: String(req.headers['x-user-name'] || req.body?.ator || 'Sistema'),
+        acao: String(req.body?.acao || 'EVENTO_AUDITORIA'),
+        detalhes: String(req.body?.detalhes || ''),
+        correlationId: req.headers['x-correlation-id'] ? String(req.headers['x-correlation-id']) : undefined
+      });
+      return res.status(201).json({ ok: true, auditLog: record });
+    } catch (err: unknown) {
+      return res.status(400).json({ erro: err instanceof Error ? err.message : 'Erro ao gravar auditoria.' });
+    }
+  });
+
+  app.get('/governanca/audit/verificar-integridade', (req, res) => {
+    const tenantId = Number(req.headers['x-tenant-id'] || req.query.empresa_id || req.query.tenantId || 0);
+    if (tenantId <= 0) return res.status(400).json({ erro: 'tenantId obrigatorio.' });
+    return res.json({ ok: true, ...service.verifyAuditChain(tenantId) });
+  });
+
+  app.get('/governanca/perimetro', (req, res) => {
+    const tenantId = Number(req.headers['x-tenant-id'] || req.query.empresa_id || req.query.tenantId || 0);
+    if (tenantId <= 0) return res.status(400).json({ erro: 'tenantId obrigatorio.' });
+    return res.json({ ok: true, perimetros: service.listPerimeters(tenantId) });
+  });
+
+  app.post('/governanca/perimetro', async (req, res) => {
+    try {
+      const tenantId = Number(req.headers['x-tenant-id'] || req.body?.tenantId || req.body?.empresa_id || 0);
+      if (tenantId <= 0) return res.status(400).json({ erro: 'tenantId obrigatorio.' });
+      const body = req.body || {};
+      const perimeter = await service.savePerimeter({
+        tenantId,
+        unidadeId: Number(body.unidadeId || body.unidade_id || 1),
+        latitude: Number(body.latitude),
+        longitude: Number(body.longitude),
+        allowedRadiusMeters: Number(body.allowedRadiusMeters ?? body.allowed_radius_meters ?? 150),
+        allowedIps: Array.isArray(body.allowedIps)
+          ? body.allowedIps
+          : Array.isArray(body.allowed_ips)
+          ? body.allowed_ips
+          : [],
+        atualizadoPorUsuarioId: Number(req.headers['x-user-id'] || body.atualizadoPorUsuarioId || 1),
+        correlationId: req.headers['x-correlation-id'] ? String(req.headers['x-correlation-id']) : undefined
+      });
+      return res.status(201).json({ ok: true, perimetro: perimeter });
+    } catch (err: unknown) {
+      return res.status(400).json({ erro: err instanceof Error ? err.message : 'Erro ao salvar perimetro.' });
+    }
+  });
+
+  app.post('/governanca/acessos', async (req, res) => {
+    try {
+      const tenantId = Number(req.headers['x-tenant-id'] || req.body?.tenantId || 0);
+      if (tenantId <= 0) return res.status(400).json({ erro: 'tenantId obrigatorio.' });
+      const request = await service.createAccessRequest({
+        tenantId,
+        solicitanteId: Number(req.headers['x-user-id'] || req.body?.solicitanteId || 1),
+        recurso: String(req.body?.recurso || ''),
+        acaoSolicitada: String(req.body?.acaoSolicitada || ''),
+        correlationId: req.headers['x-correlation-id'] ? String(req.headers['x-correlation-id']) : undefined
+      });
+      return res.status(201).json({ ok: true, solicitacao: request });
+    } catch (err: unknown) {
+      return res.status(400).json({ erro: err instanceof Error ? err.message : 'Erro ao criar solicitacao.' });
+    }
+  });
+
+  app.post('/governanca/acessos/:id/decidir', async (req, res) => {
+    try {
+      const tenantId = Number(req.headers['x-tenant-id'] || req.body?.tenantId || 0);
+      if (tenantId <= 0) return res.status(400).json({ erro: 'tenantId obrigatorio.' });
+      const decided = await service.decideAccessRequest({
+        tenantId,
+        requestId: req.params.id,
+        aprovado: Boolean(req.body?.aprovado),
+        decididoPorUsuarioId: Number(req.headers['x-user-id'] || req.body?.decididoPorUsuarioId || 1),
+        motivo: req.body?.motivo,
+        correlationId: req.headers['x-correlation-id'] ? String(req.headers['x-correlation-id']) : undefined
+      });
+      return res.json({ ok: true, solicitacao: decided });
+    } catch (err: unknown) {
+      return res.status(400).json({ erro: err instanceof Error ? err.message : 'Erro ao decidir solicitacao.' });
+    }
+  });
+
+  app.post('/governanca/sessoes/revogar', async (req, res) => {
+    try {
+      const tenantId = Number(req.headers['x-tenant-id'] || req.body?.tenantId || 0);
+      const usuarioId = Number(req.body?.usuarioId || req.body?.usuario_id || 0);
+      if (tenantId <= 0 || usuarioId <= 0) {
+        return res.status(400).json({ erro: 'tenantId e usuarioId sao obrigatorios.' });
+      }
+      const revocation = await service.revokeUserSessions({
+        tenantId,
+        usuarioId,
+        revogadoPorUsuarioId: Number(req.headers['x-user-id'] || req.body?.revogadoPorUsuarioId || 1),
+        motivo: String(req.body?.motivo || 'Revogacao administrativa'),
+        correlationId: req.headers['x-correlation-id'] ? String(req.headers['x-correlation-id']) : undefined
+      });
+      return res.json({ ok: true, revogacao: revocation });
+    } catch (err: unknown) {
+      return res.status(400).json({ erro: err instanceof Error ? err.message : 'Erro ao revogar sessoes.' });
+    }
+  });
+
+  return app;
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname);
+
+if (isMain) {
+  const db = new GovernancaDatabase(DB_PATH);
+  const broker = new GovernancaDurableBrokerClient(BROKER_DIR);
+  const service = new GovernancaService(db, broker);
+  const app = createGovernancaApp(service);
+
+  await service.start();
+  const server = app.listen(PORT, () => {
+    console.log(`[governanca-service] Ativo de forma independente na porta ${PORT}`);
+  });
+
+  const shutdown = async () => {
+    await service.stop();
+    server.close(() => process.exit(0));
+  };
+  process.on('SIGINT', () => void shutdown());
+  process.on('SIGTERM', () => void shutdown());
+}
