@@ -4,8 +4,12 @@ import express from 'express';
 import type {
   EmissaoFiscalLoteItemPayload,
   FiscalCloudProvider,
+  FiscalDocumentKind,
+  FiscalEnvironment,
   FiscalItemNotaContract,
-  FiscalNotaStatusInterno
+  FiscalNotaStatusInterno,
+  FiscalProviderConfig,
+  FiscalProviderType
 } from '../../../packages/shared-events/src/index.ts';
 import { FiscalDatabase } from './db/fiscalDatabase.ts';
 import { FiscalDurableBrokerClient } from './infra/brokerClient.ts';
@@ -19,12 +23,16 @@ const BROKER_DIR =
 
 const VALID_PAYMENT_METHODS = new Set(['pix', 'credito', 'debito', 'dinheiro', 'misto']);
 const VALID_PROVIDERS = new Set(['focus_nfe', 'plugnotas']);
+const VALID_STRATEGY_PROVIDERS = new Set(['focus', 'plugnotas', 'enotas', 'none']);
+const VALID_ENVIRONMENTS = new Set(['homologacao', 'producao']);
+const VALID_DOC_KINDS = new Set(['NFCE', 'NFE', 'NFSE']);
 const VALID_STATUSES = new Set([
   'Pendente',
   'Autorizada',
   'Contingencia_Pendente',
   'Rejeitada',
-  'Cancelada'
+  'Cancelada',
+  'Dispensada'
 ]);
 
 function parsePositiveTenantId(value: unknown): number {
@@ -68,6 +76,9 @@ function parseFiscalItems(rawItems: unknown): FiscalItemNotaContract[] {
       descricao: descricao.slice(0, 120),
       ncm: item?.ncm ? String(item.ncm).replace(/\D/g, '').slice(0, 8) : undefined,
       cfop: item?.cfop ? String(item.cfop).replace(/\D/g, '').slice(0, 4) : undefined,
+      codigoServicoMunicipal: item?.codigoServicoMunicipal
+        ? String(item.codigoServicoMunicipal).trim().slice(0, 24)
+        : undefined,
       quantidade,
       valorUnitarioCentavos,
       valorTotalCentavos
@@ -90,6 +101,31 @@ function parseProvedor(raw: unknown): FiscalCloudProvider | undefined {
     throw new Error('provedorPreferencial deve ser focus_nfe ou plugnotas.');
   }
   return clean as FiscalCloudProvider;
+}
+
+function parseProviderConfig(raw: unknown): FiscalProviderConfig | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  const provider = String(obj.provider || '').toLowerCase();
+  if (!VALID_STRATEGY_PROVIDERS.has(provider)) {
+    throw new Error('providerConfig.provider deve ser focus, plugnotas, enotas ou none.');
+  }
+  const environment = String(obj.environment || 'homologacao').toLowerCase();
+  if (!VALID_ENVIRONMENTS.has(environment)) {
+    throw new Error('providerConfig.environment deve ser homologacao ou producao.');
+  }
+  const tipoNota = String(
+    obj.tipoNota || (provider === 'enotas' ? 'NFSE' : 'NFCE')
+  ).toUpperCase();
+  if (!VALID_DOC_KINDS.has(tipoNota)) {
+    throw new Error('providerConfig.tipoNota deve ser NFCE, NFE ou NFSE.');
+  }
+  return {
+    provider: provider as FiscalProviderType,
+    apiKey: String(obj.apiKey || '').trim().slice(0, 256),
+    environment: environment as FiscalEnvironment,
+    tipoNota: tipoNota as FiscalDocumentKind
+  };
 }
 
 export function createFiscalApp(service: FiscalService) {
@@ -227,7 +263,8 @@ export function createFiscalApp(service: FiscalService) {
           nomeCliente: body.nomeCliente ?? body.nome_cliente,
           provedorPreferencial: parseProvedor(
             body.provedorPreferencial || body.provedor_preferencial
-          )
+          ),
+          providerConfig: parseProviderConfig(body.providerConfig || body.provider_config)
         },
         req.headers['x-correlation-id'] ? String(req.headers['x-correlation-id']) : undefined
       );
@@ -314,6 +351,7 @@ export function createFiscalApp(service: FiscalService) {
           provedorPreferencial: parseProvedor(
             body.provedorPreferencial || body.provedor_preferencial
           ),
+          providerConfig: parseProviderConfig(body.providerConfig || body.provider_config),
           notas: notasNormalizadas
         },
         req.headers['x-correlation-id'] ? String(req.headers['x-correlation-id']) : undefined

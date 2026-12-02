@@ -5,7 +5,11 @@ import type {
   EmissaoFiscalEmLoteSolicitadaPayload,
   EmissaoFiscalLoteItemPayload,
   FiscalCloudProvider,
+  FiscalDocumentKind,
+  FiscalEnvironment,
   FiscalItemNotaContract,
+  FiscalProviderConfig,
+  FiscalProviderType,
   LoteFiscalNotaResultado,
   LoteFiscalProcessadoPayload
 } from '../../../packages/shared-events/src/index.ts';
@@ -113,7 +117,8 @@ const ALLOWED_FISCAL_PARTNER_HOSTS = new Set([
   'api.focusnfe.com.br',
   'homologacao.focusnfe.com.br',
   'api.plugnotas.com.br',
-  'api.sandbox.plugnotas.com.br'
+  'api.sandbox.plugnotas.com.br',
+  'api.enotasgw.com.br'
 ]);
 
 export function validatePartnerBaseUrl(rawUrl: string): string {
@@ -129,14 +134,17 @@ export function validatePartnerBaseUrl(rawUrl: string): string {
 }
 
 // ============================================================================
-// ADAPTADOR DE API PARCEIRA 100% NUVEM (FOCUS NFE / PLUGNOTAS)
+// STRATEGY PATTERN — MULTI-PROVEDOR (FOCUS NFE / PLUGNOTAS / ENOTAS / NONE)
 // ============================================================================
 
 export interface PartnerNfceDispatchRequest {
   notaFiscalId: string;
   tenantId: number;
   unidadeId: number;
-  provedor: FiscalCloudProvider;
+  provedor: FiscalCloudProvider | FiscalProviderType;
+  providerConfig?: FiscalProviderConfig;
+  tipoNota?: FiscalDocumentKind;
+  environment?: FiscalEnvironment;
   comandaId: string;
   numeroMesaOuComanda: string;
   formaPagamento: 'pix' | 'credito' | 'debito' | 'dinheiro' | 'misto';
@@ -148,12 +156,24 @@ export interface PartnerNfceDispatchRequest {
 }
 
 export interface PartnerNfceDispatchResponse {
-  provedor: FiscalCloudProvider;
+  provedor: FiscalCloudProvider | FiscalProviderType;
+  provedorEstrategia: FiscalProviderType;
+  tipoNota: FiscalDocumentKind;
   chaveAcesso: string;
   protocoloAutorizacao: string;
   urlDanfe: string;
   urlXml: string;
   autorizadaEm: string;
+  dispensada?: boolean;
+}
+
+export interface FiscalEmissionStrategy {
+  readonly providerName: FiscalProviderType;
+  readonly supportedDocumentKinds: FiscalDocumentKind[];
+  emitir(
+    request: PartnerNfceDispatchRequest,
+    config: FiscalProviderConfig
+  ): Promise<PartnerNfceDispatchResponse>;
 }
 
 export interface FiscalPartnerApiClient {
@@ -163,15 +183,13 @@ export interface FiscalPartnerApiClient {
 export interface CloudFiscalPartnerOptions {
   defaultProvider?: FiscalCloudProvider;
   simulatedLatencyMs?: number;
-  /** Permite simular queda de rede/SEFAZ offline em testes ou homologacao */
   simulateNetworkOutage?: boolean;
-  /** Predicado opcional para simular falha seletiva (ex.: mesa especifica ou contingencia) */
   shouldFailWithNetworkError?: (req: PartnerNfceDispatchRequest) => boolean;
 }
 
-function generateNumericKey44(seed: string): string {
+function generateNumericKey44(seed: string, modelCode = '65'): string {
   const hashHex = crypto.createHash('sha256').update(seed).digest('hex');
-  let digits = '35'; // UF SP padrao na simulacao + modelo 65 NFC-e
+  let digits = `35${modelCode}`;
   for (let i = 0; i < hashHex.length && digits.length < 44; i += 2) {
     const byteVal = parseInt(hashHex.slice(i, i + 2), 16);
     digits += String(byteVal).padStart(2, '0');
@@ -179,22 +197,354 @@ function generateNumericKey44(seed: string): string {
   return digits.slice(0, 44);
 }
 
+function normalizeProviderType(
+  raw?: FiscalCloudProvider | FiscalProviderType
+): FiscalProviderType {
+  if (raw === 'focus' || raw === 'focus_nfe') return 'focus';
+  if (raw === 'plugnotas') return 'plugnotas';
+  if (raw === 'enotas') return 'enotas';
+  if (raw === 'none') return 'none';
+  return 'focus';
+}
+
+function validateBasicFiscalRequest(request: PartnerNfceDispatchRequest): void {
+  if (request.valorTotalCentavos <= 0 || !Number.isInteger(request.valorTotalCentavos)) {
+    throw new FiscalRejectionError(
+      'Valor total da nota fiscal deve ser um inteiro positivo em centavos.',
+      'VALOR_INVALIDO'
+    );
+  }
+  if (!Array.isArray(request.itens) || request.itens.length === 0) {
+    throw new FiscalRejectionError(
+      'A nota fiscal precisa conter ao menos um item ou servico.',
+      'ITENS_OBRIGATORIOS'
+    );
+  }
+}
+
 /**
- * Cliente 100% em nuvem para Focus NFe / PlugNotas.
- * - Em modo 'live' com credenciais em process.env (FISCAL_FOCUS_NFE_TOKEN ou FISCAL_PLUGNOTAS_TOKEN),
- *   envia via HTTPS apenas para hosts oficiais na allowlist.
- * - Em modo 'simulado' (padrao sem credenciais de producao), executa simulacao fiel de latencia,
- *   geracao de chave 44 digitos, protocolo e suporte a simulacao de erro de rede / SEFAZ offline.
+ * Estrategia Focus NFe (especialista em NFC-e Modelo 65 / NF-e de alto volume).
+ */
+export class FocusNfeStrategy implements FiscalEmissionStrategy {
+  public readonly providerName: FiscalProviderType = 'focus';
+  public readonly supportedDocumentKinds: FiscalDocumentKind[] = ['NFCE', 'NFE', 'NFSE'];
+
+  async emitir(
+    request: PartnerNfceDispatchRequest,
+    config: FiscalProviderConfig
+  ): Promise<PartnerNfceDispatchResponse> {
+    validateBasicFiscalRequest(request);
+    const tipoNota = config.tipoNota || 'NFCE';
+    const baseUrl =
+      config.environment === 'producao'
+        ? 'https://api.focusnfe.com.br'
+        : 'https://homologacao.focusnfe.com.br';
+    const safeOrigin = validatePartnerBaseUrl(baseUrl);
+
+    const mode = String(process.env.FISCAL_PROVIDER_MODE || 'simulado').toLowerCase();
+    const apiKey = (config.apiKey || process.env.FISCAL_FOCUS_NFE_TOKEN || '').trim();
+
+    if (mode === 'live' && apiKey) {
+      const pathSegment = tipoNota === 'NFSE' ? 'nfse' : tipoNota === 'NFE' ? 'nfe' : 'nfce';
+      const endpoint = `${safeOrigin}/v2/${pathSegment}?ref=${encodeURIComponent(request.notaFiscalId)}`;
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Basic ${Buffer.from(`${apiKey}:`).toString('base64')}`
+        },
+        body: JSON.stringify({
+          referencia: request.notaFiscalId,
+          comanda_id: request.comandaId,
+          mesa: request.numeroMesaOuComanda,
+          valor_total: Number((request.valorTotalCentavos / 100).toFixed(2)),
+          destinatario:
+            request.documentoCliente || request.nomeCliente
+              ? {
+                  cpf: request.tipoDocumentoCliente === 'CPF' ? request.documentoCliente : undefined,
+                  cnpj: request.tipoDocumentoCliente === 'CNPJ' ? request.documentoCliente : undefined,
+                  nome: request.nomeCliente
+                }
+              : undefined
+        }),
+        signal: AbortSignal.timeout(10_000)
+      }).catch((err) => {
+        throw new FiscalNetworkError(
+          `Erro de conectividade Focus NFe: ${err instanceof Error ? err.message : 'erro de rede'}`,
+          'FOCUS_NETWORK_ERROR'
+        );
+      });
+
+      if (response.status >= 500 || response.status === 408 || response.status === 429) {
+        throw new FiscalNetworkError(`Focus NFe indisponivel (HTTP ${response.status}).`, `HTTP_${response.status}`);
+      }
+      const data = (await response.json().catch(() => ({}))) as Record<string, any>;
+      if (!response.ok) {
+        throw new FiscalRejectionError(
+          String(data.mensagem || data.erro || `Rejeicao Focus NFe HTTP ${response.status}`),
+          String(data.codigo || `HTTP_${response.status}`)
+        );
+      }
+
+      const chave = String(data.chave_nfe || data.chave || generateNumericKey44(request.notaFiscalId));
+      return {
+        provedor: 'focus_nfe',
+        provedorEstrategia: 'focus',
+        tipoNota,
+        chaveAcesso: chave,
+        protocoloAutorizacao: String(data.protocolo || `135${Date.now().toString().slice(-12)}`),
+        urlDanfe: String(data.caminho_danfe || `${safeOrigin}/${pathSegment}/${chave}/danfe.pdf`),
+        urlXml: String(data.caminho_xml_nota_fiscal || `${safeOrigin}/${pathSegment}/${chave}/nota.xml`),
+        autorizadaEm: new Date().toISOString()
+      };
+    }
+
+    const modelCode = tipoNota === 'NFE' ? '55' : tipoNota === 'NFSE' ? '99' : '65';
+    const chaveAcesso = generateNumericKey44(
+      `focus:${request.tenantId}:${request.notaFiscalId}:${request.comandaId}:${Date.now()}`,
+      modelCode
+    );
+    return {
+      provedor: 'focus_nfe',
+      provedorEstrategia: 'focus',
+      tipoNota,
+      chaveAcesso,
+      protocoloAutorizacao: `135${Date.now().toString().slice(-12)}`,
+      urlDanfe: `${safeOrigin}/${tipoNota.toLowerCase()}/${chaveAcesso}/danfe.pdf`,
+      urlXml: `${safeOrigin}/${tipoNota.toLowerCase()}/${chaveAcesso}/nota.xml`,
+      autorizadaEm: new Date().toISOString()
+    };
+  }
+}
+
+/**
+ * Estrategia PlugNotas (multi-documento: NFC-e, NF-e e NFS-e via TecnoSpeed).
+ */
+export class PlugNotasStrategy implements FiscalEmissionStrategy {
+  public readonly providerName: FiscalProviderType = 'plugnotas';
+  public readonly supportedDocumentKinds: FiscalDocumentKind[] = ['NFCE', 'NFE', 'NFSE'];
+
+  async emitir(
+    request: PartnerNfceDispatchRequest,
+    config: FiscalProviderConfig
+  ): Promise<PartnerNfceDispatchResponse> {
+    validateBasicFiscalRequest(request);
+    const tipoNota = config.tipoNota || 'NFCE';
+    const baseUrl =
+      config.environment === 'producao'
+        ? 'https://api.plugnotas.com.br'
+        : 'https://api.sandbox.plugnotas.com.br';
+    const safeOrigin = validatePartnerBaseUrl(baseUrl);
+
+    const mode = String(process.env.FISCAL_PROVIDER_MODE || 'simulado').toLowerCase();
+    const apiKey = (config.apiKey || process.env.FISCAL_PLUGNOTAS_TOKEN || '').trim();
+
+    if (mode === 'live' && apiKey) {
+      const pathSegment = tipoNota === 'NFSE' ? 'nfse' : tipoNota === 'NFE' ? 'nfe' : 'nfce';
+      const endpoint = `${safeOrigin}/${pathSegment}`;
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey
+        },
+        body: JSON.stringify({
+          idIntegracao: request.notaFiscalId,
+          valorTotal: Number((request.valorTotalCentavos / 100).toFixed(2)),
+          destinatario:
+            request.documentoCliente || request.nomeCliente
+              ? {
+                  cpfCnpj: request.documentoCliente,
+                  razaoSocial: request.nomeCliente
+                }
+              : undefined
+        }),
+        signal: AbortSignal.timeout(10_000)
+      }).catch((err) => {
+        throw new FiscalNetworkError(
+          `Erro de conectividade PlugNotas: ${err instanceof Error ? err.message : 'erro de rede'}`,
+          'PLUGNOTAS_NETWORK_ERROR'
+        );
+      });
+
+      if (response.status >= 500 || response.status === 408 || response.status === 429) {
+        throw new FiscalNetworkError(`PlugNotas indisponivel (HTTP ${response.status}).`, `HTTP_${response.status}`);
+      }
+      const data = (await response.json().catch(() => ({}))) as Record<string, any>;
+      if (!response.ok) {
+        throw new FiscalRejectionError(
+          String(data.message || data.erro || `Rejeicao PlugNotas HTTP ${response.status}`),
+          String(data.code || `HTTP_${response.status}`)
+        );
+      }
+
+      const chave = String(data.chave || generateNumericKey44(request.notaFiscalId));
+      return {
+        provedor: 'plugnotas',
+        provedorEstrategia: 'plugnotas',
+        tipoNota,
+        chaveAcesso: chave,
+        protocoloAutorizacao: String(data.protocol || `240${Date.now().toString().slice(-12)}`),
+        urlDanfe: String(data.pdf || `${safeOrigin}/${pathSegment}/${chave}/danfe.pdf`),
+        urlXml: String(data.xml || `${safeOrigin}/${pathSegment}/${chave}/nota.xml`),
+        autorizadaEm: new Date().toISOString()
+      };
+    }
+
+    const modelCode = tipoNota === 'NFE' ? '55' : tipoNota === 'NFSE' ? '98' : '65';
+    const chaveAcesso = generateNumericKey44(
+      `plugnotas:${request.tenantId}:${request.notaFiscalId}:${request.comandaId}:${Date.now()}`,
+      modelCode
+    );
+    return {
+      provedor: 'plugnotas',
+      provedorEstrategia: 'plugnotas',
+      tipoNota,
+      chaveAcesso,
+      protocoloAutorizacao: `240${Date.now().toString().slice(-12)}`,
+      urlDanfe: `${safeOrigin}/${tipoNota.toLowerCase()}/${chaveAcesso}/danfe.pdf`,
+      urlXml: `${safeOrigin}/${tipoNota.toLowerCase()}/${chaveAcesso}/nota.xml`,
+      autorizadaEm: new Date().toISOString()
+    };
+  }
+}
+
+/**
+ * Estrategia eNotas (especialista em NFS-e municipal para clinicas, consultorios e autonomos).
+ */
+export class ENotasStrategy implements FiscalEmissionStrategy {
+  public readonly providerName: FiscalProviderType = 'enotas';
+  public readonly supportedDocumentKinds: FiscalDocumentKind[] = ['NFSE'];
+
+  async emitir(
+    request: PartnerNfceDispatchRequest,
+    config: FiscalProviderConfig
+  ): Promise<PartnerNfceDispatchResponse> {
+    validateBasicFiscalRequest(request);
+    const tipoNota: FiscalDocumentKind = 'NFSE';
+    const safeOrigin = validatePartnerBaseUrl('https://api.enotasgw.com.br');
+
+    const mode = String(process.env.FISCAL_PROVIDER_MODE || 'simulado').toLowerCase();
+    const apiKey = (config.apiKey || process.env.FISCAL_ENOTAS_TOKEN || '').trim();
+
+    if (mode === 'live' && apiKey) {
+      const endpoint = `${safeOrigin}/v2/empresas/${encodeURIComponent(String(request.tenantId))}/nfes`;
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Basic ${apiKey}`
+        },
+        body: JSON.stringify({
+          idExterno: request.notaFiscalId,
+          ambienteEmissao: config.environment === 'producao' ? 'Producao' : 'Homologacao',
+          valorTotal: Number((request.valorTotalCentavos / 100).toFixed(2)),
+          cliente: {
+            nome: request.nomeCliente || 'Tomador de Servico',
+            cpfCnpj: request.documentoCliente
+          },
+          servico: {
+            descricao: request.itens.map((i) => i.descricao).join('; ')
+          }
+        }),
+        signal: AbortSignal.timeout(10_000)
+      }).catch((err) => {
+        throw new FiscalNetworkError(
+          `Erro de conectividade eNotas/Prefeitura: ${err instanceof Error ? err.message : 'erro de rede'}`,
+          'ENOTAS_NETWORK_ERROR'
+        );
+      });
+
+      if (response.status >= 500 || response.status === 408 || response.status === 429) {
+        throw new FiscalNetworkError(`eNotas/Prefeitura indisponivel (HTTP ${response.status}).`, `HTTP_${response.status}`);
+      }
+      const data = (await response.json().catch(() => ({}))) as Record<string, any>;
+      if (!response.ok) {
+        throw new FiscalRejectionError(
+          String(data.mensagem || data.erro || `Rejeicao eNotas HTTP ${response.status}`),
+          String(data.codigo || `HTTP_${response.status}`)
+        );
+      }
+
+      const chave = String(data.codigoVerificacao || generateNumericKey44(request.notaFiscalId, '97'));
+      return {
+        provedor: 'enotas',
+        provedorEstrategia: 'enotas',
+        tipoNota,
+        chaveAcesso: chave,
+        protocoloAutorizacao: String(data.numero || `NFS${Date.now().toString().slice(-10)}`),
+        urlDanfe: String(data.linkDownloadPDF || `${safeOrigin}/nfse/${chave}/pdf`),
+        urlXml: String(data.linkDownloadXML || `${safeOrigin}/nfse/${chave}/xml`),
+        autorizadaEm: new Date().toISOString()
+      };
+    }
+
+    const chaveAcesso = generateNumericKey44(
+      `enotas:${request.tenantId}:${request.notaFiscalId}:${request.comandaId}:${Date.now()}`,
+      '97'
+    );
+    return {
+      provedor: 'enotas',
+      provedorEstrategia: 'enotas',
+      tipoNota,
+      chaveAcesso,
+      protocoloAutorizacao: `NFS${Date.now().toString().slice(-10)}`,
+      urlDanfe: `${safeOrigin}/nfse/${chaveAcesso}/danfe.pdf`,
+      urlXml: `${safeOrigin}/nfse/${chaveAcesso}/nota.xml`,
+      autorizadaEm: new Date().toISOString()
+    };
+  }
+}
+
+/**
+ * Estrategia nula para clientes que optaram por "Nao emitir notas agora" (provider: 'none').
+ */
+export class NoneFiscalStrategy implements FiscalEmissionStrategy {
+  public readonly providerName: FiscalProviderType = 'none';
+  public readonly supportedDocumentKinds: FiscalDocumentKind[] = ['NFCE', 'NFE', 'NFSE'];
+
+  async emitir(
+    request: PartnerNfceDispatchRequest,
+    config: FiscalProviderConfig
+  ): Promise<PartnerNfceDispatchResponse> {
+    return {
+      provedor: 'none',
+      provedorEstrategia: 'none',
+      tipoNota: config.tipoNota || 'NFCE',
+      chaveAcesso: '',
+      protocoloAutorizacao: '',
+      urlDanfe: '',
+      urlXml: '',
+      autorizadaEm: new Date().toISOString(),
+      dispensada: true
+    };
+  }
+}
+
+/**
+ * Roteador Multi-Provedor baseado em Strategy Pattern.
+ * Mantem total compatibilidade com o CloudFiscalPartnerClient original.
  */
 export class CloudFiscalPartnerClient implements FiscalPartnerApiClient {
   private readonly simulatedLatencyMs: number;
   private simulateNetworkOutage: boolean;
   private shouldFailWithNetworkError?: (req: PartnerNfceDispatchRequest) => boolean;
+  private readonly strategies: Record<FiscalProviderType, FiscalEmissionStrategy>;
 
   constructor(options: CloudFiscalPartnerOptions = {}) {
     this.simulatedLatencyMs = options.simulatedLatencyMs ?? 15;
     this.simulateNetworkOutage = Boolean(options.simulateNetworkOutage);
     this.shouldFailWithNetworkError = options.shouldFailWithNetworkError;
+    this.strategies = {
+      focus: new FocusNfeStrategy(),
+      plugnotas: new PlugNotasStrategy(),
+      enotas: new ENotasStrategy(),
+      none: new NoneFiscalStrategy()
+    };
+  }
+
+  getStrategy(provider: FiscalProviderType): FiscalEmissionStrategy {
+    return this.strategies[provider] || this.strategies.focus;
   }
 
   setSimulatedNetworkOutage(offline: boolean): void {
@@ -202,154 +552,33 @@ export class CloudFiscalPartnerClient implements FiscalPartnerApiClient {
   }
 
   async emitirNfce(request: PartnerNfceDispatchRequest): Promise<PartnerNfceDispatchResponse> {
-    if (request.valorTotalCentavos <= 0 || !Number.isInteger(request.valorTotalCentavos)) {
-      throw new FiscalRejectionError(
-        'Valor total da NFC-e deve ser um inteiro positivo em centavos.',
-        'VALOR_INVALIDO'
-      );
-    }
-    if (!Array.isArray(request.itens) || request.itens.length === 0) {
-      throw new FiscalRejectionError(
-        'A NFC-e precisa conter ao menos um item fiscal.',
-        'ITENS_OBRIGATORIOS'
-      );
-    }
+    const providerType = normalizeProviderType(
+      request.providerConfig?.provider || request.provedor
+    );
+    const strategy = this.getStrategy(providerType);
+    const resolvedConfig: FiscalProviderConfig = request.providerConfig || {
+      provider: providerType,
+      apiKey: '',
+      environment: request.environment || 'producao',
+      tipoNota: request.tipoNota || (providerType === 'enotas' ? 'NFSE' : 'NFCE')
+    };
 
-    const mode = String(process.env.FISCAL_PROVIDER_MODE || 'simulado').toLowerCase();
-    const liveBaseUrl = process.env.FISCAL_API_BASE_URL?.trim();
-    const liveToken =
-      request.provedor === 'plugnotas'
-        ? process.env.FISCAL_PLUGNOTAS_TOKEN?.trim()
-        : process.env.FISCAL_FOCUS_NFE_TOKEN?.trim();
-
-    if (mode === 'live' && liveBaseUrl && liveToken) {
-      return this.dispatchLiveHttps(request, liveBaseUrl, liveToken);
-    }
-
-    if (this.simulatedLatencyMs > 0) {
+    if (this.simulatedLatencyMs > 0 && providerType !== 'none') {
       await new Promise((resolve) => setTimeout(resolve, this.simulatedLatencyMs));
     }
 
     if (
-      this.simulateNetworkOutage ||
-      (this.shouldFailWithNetworkError && this.shouldFailWithNetworkError(request))
+      providerType !== 'none' &&
+      (this.simulateNetworkOutage ||
+        (this.shouldFailWithNetworkError && this.shouldFailWithNetworkError(request)))
     ) {
       throw new FiscalNetworkError(
-        `Falha de rede ao contatar ${request.provedor} / SEFAZ indisponivel (ECONNREFUSED / TIMEOUT).`,
+        `Falha de rede ao contatar ${providerType} / SEFAZ indisponivel (ECONNREFUSED / TIMEOUT).`,
         'SEFAZ_OFFLINE_NETWORK_ERROR'
       );
     }
 
-    const chaveAcesso = generateNumericKey44(
-      `${request.tenantId}:${request.notaFiscalId}:${request.comandaId}:${Date.now()}`
-    );
-    const protocoloAutorizacao = `135${Date.now().toString().slice(-12)}`;
-    const host =
-      request.provedor === 'plugnotas'
-        ? 'https://api.plugnotas.com.br'
-        : 'https://api.focusnfe.com.br';
-
-    return {
-      provedor: request.provedor,
-      chaveAcesso,
-      protocoloAutorizacao,
-      urlDanfe: `${host}/nfce/${chaveAcesso}/danfe.pdf`,
-      urlXml: `${host}/nfce/${chaveAcesso}/nota.xml`,
-      autorizadaEm: new Date().toISOString()
-    };
-  }
-
-  private async dispatchLiveHttps(
-    request: PartnerNfceDispatchRequest,
-    rawBaseUrl: string,
-    token: string
-  ): Promise<PartnerNfceDispatchResponse> {
-    const safeOrigin = validatePartnerBaseUrl(rawBaseUrl);
-    const endpoint =
-      request.provedor === 'plugnotas'
-        ? `${safeOrigin}/nfce`
-        : `${safeOrigin}/v2/nfce?ref=${encodeURIComponent(request.notaFiscalId)}`;
-
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json'
-    };
-    if (request.provedor === 'plugnotas') {
-      headers['x-api-key'] = token;
-    } else {
-      headers.Authorization = `Basic ${Buffer.from(`${token}:`).toString('base64')}`;
-    }
-
-    const body = {
-      referencia: request.notaFiscalId,
-      comanda_id: request.comandaId,
-      mesa: request.numeroMesaOuComanda,
-      valor_total: Number((request.valorTotalCentavos / 100).toFixed(2)),
-      forma_pagamento: request.formaPagamento,
-      destinatario:
-        request.documentoCliente || request.nomeCliente
-          ? {
-              cpf: request.tipoDocumentoCliente === 'CPF' ? request.documentoCliente : undefined,
-              cnpj: request.tipoDocumentoCliente === 'CNPJ' ? request.documentoCliente : undefined,
-              nome: request.nomeCliente
-            }
-          : undefined,
-      itens: request.itens.map((item, idx) => ({
-        numero_item: idx + 1,
-        codigo_produto: String(item.sku || item.produtoId),
-        descricao: item.descricao,
-        ncm: item.ncm || '21069090',
-        cfop: item.cfop || '5102',
-        quantidade: item.quantidade,
-        valor_unitario: Number((item.valorUnitarioCentavos / 100).toFixed(2)),
-        valor_bruto: Number((item.valorTotalCentavos / 100).toFixed(2))
-      }))
-    };
-
-    try {
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(10_000)
-      });
-
-      if (response.status >= 500 || response.status === 408 || response.status === 429) {
-        throw new FiscalNetworkError(
-          `Provedor fiscal ${request.provedor} indisponivel (HTTP ${response.status}).`,
-          `HTTP_${response.status}`
-        );
-      }
-
-      const data = (await response.json().catch(() => ({}))) as Record<string, any>;
-      if (!response.ok) {
-        throw new FiscalRejectionError(
-          String(data.mensagem || data.erro || `Rejeicao fiscal HTTP ${response.status}`),
-          String(data.codigo || `HTTP_${response.status}`)
-        );
-      }
-
-      const chaveAcesso = String(
-        data.chave_nfe || data.chave || generateNumericKey44(request.notaFiscalId)
-      );
-      return {
-        provedor: request.provedor,
-        chaveAcesso,
-        protocoloAutorizacao: String(data.protocolo || `135${Date.now().toString().slice(-12)}`),
-        urlDanfe: String(data.caminho_danfe || data.urlDanfe || `${safeOrigin}/nfce/${chaveAcesso}.pdf`),
-        urlXml: String(data.caminho_xml_nota_fiscal || data.urlXml || `${safeOrigin}/nfce/${chaveAcesso}.xml`),
-        autorizadaEm: new Date().toISOString()
-      };
-    } catch (err) {
-      if (err instanceof FiscalNetworkError || err instanceof FiscalRejectionError) {
-        throw err;
-      }
-      throw new FiscalNetworkError(
-        `Erro de conectividade com provedor fiscal ${request.provedor}: ${
-          err instanceof Error ? err.message : 'erro de rede'
-        }`,
-        'NETWORK_FETCH_FAILED'
-      );
-    }
+    return strategy.emitir(request, resolvedConfig);
   }
 }
 
@@ -425,8 +654,55 @@ export class FiscalService {
     await this.broker.close();
   }
 
-  private normalizeProvedor(p?: FiscalCloudProvider): FiscalCloudProvider {
-    return p === 'plugnotas' ? 'plugnotas' : p === 'focus_nfe' ? 'focus_nfe' : this.defaultProvider;
+  private resolveProviderAndConfig(
+    provedorPreferencial?: FiscalCloudProvider,
+    providerConfig?: FiscalProviderConfig
+  ): {
+    provedorDisplay: FiscalCloudProvider | FiscalProviderType;
+    provedorEstrategia: FiscalProviderType;
+    tipoNota: FiscalDocumentKind;
+    environment: FiscalEnvironment;
+    effectiveConfig: FiscalProviderConfig;
+  } {
+    if (providerConfig) {
+      const strategyKey = normalizeProviderType(providerConfig.provider);
+      const tipoNota: FiscalDocumentKind =
+        providerConfig.tipoNota || (strategyKey === 'enotas' ? 'NFSE' : 'NFCE');
+      const environment: FiscalEnvironment =
+        providerConfig.environment === 'homologacao' ? 'homologacao' : 'producao';
+      return {
+        provedorDisplay: strategyKey === 'focus' ? 'focus_nfe' : strategyKey,
+        provedorEstrategia: strategyKey,
+        tipoNota,
+        environment,
+        effectiveConfig: {
+          provider: strategyKey,
+          apiKey: String(providerConfig.apiKey || ''),
+          environment,
+          tipoNota
+        }
+      };
+    }
+
+    const legacy =
+      provedorPreferencial === 'plugnotas'
+        ? 'plugnotas'
+        : provedorPreferencial === 'focus_nfe'
+          ? 'focus_nfe'
+          : this.defaultProvider;
+    const strategyKey = normalizeProviderType(legacy);
+    return {
+      provedorDisplay: legacy,
+      provedorEstrategia: strategyKey,
+      tipoNota: 'NFCE',
+      environment: 'producao',
+      effectiveConfig: {
+        provider: strategyKey,
+        apiKey: '',
+        environment: 'producao',
+        tipoNota: 'NFCE'
+      }
+    };
   }
 
   private sanitizeNomeCliente(nome?: string): string | undefined {
@@ -435,11 +711,6 @@ export class FiscalService {
     return clean.length > 0 ? clean : undefined;
   }
 
-  /**
-   * Emite uma unica NFC-e sob demanda (usado tanto para avulsa quanto para cada item de um lote).
-   * - Valida CPF/CNPJ se fornecido.
-   * - Se a API parceira retornar erro de rede/SEFAZ offline, persiste como Contingencia_Pendente.
-   */
   private async emitirNotaIndividual(params: {
     tenantId: number;
     unidadeId: number;
@@ -447,7 +718,11 @@ export class FiscalService {
     origemSolicitacao: 'avulsa' | 'lote';
     loteId?: string;
     solicitanteId: number;
-    provedor: FiscalCloudProvider;
+    provedorDisplay: FiscalCloudProvider | FiscalProviderType;
+    provedorEstrategia: FiscalProviderType;
+    tipoNota: FiscalDocumentKind;
+    environment: FiscalEnvironment;
+    providerConfig: FiscalProviderConfig;
     comandaId: string;
     numeroMesaOuComanda: string;
     formaPagamento: 'pix' | 'credito' | 'debito' | 'dinheiro' | 'misto';
@@ -477,7 +752,10 @@ export class FiscalService {
       comandaId: params.comandaId,
       numeroMesaOuComanda: params.numeroMesaOuComanda,
       solicitanteId: params.solicitanteId,
-      provedor: params.provedor,
+      provedor: params.provedorDisplay,
+      provedorEstrategia: params.provedorEstrategia,
+      tipoNota: params.tipoNota,
+      ambienteFiscal: params.environment,
       formaPagamento: params.formaPagamento,
       valorTotalCentavos: params.valorTotalCentavos,
       itens: params.itens,
@@ -490,6 +768,14 @@ export class FiscalService {
       criadoEm: now,
       atualizadoEm: now
     };
+
+    if (params.provedorEstrategia === 'none') {
+      baseRecord.status = 'Dispensada';
+      baseRecord.ultimoErro =
+        'Emissao fiscal desativada pelo cliente na Governanca (provider: none).';
+      baseRecord.atualizadoEm = new Date().toISOString();
+      return this.db.saveNotaFiscal(baseRecord, params.eventIdToMark);
+    }
 
     if (!docCheck.valido) {
       baseRecord.status = 'Rejeitada';
@@ -504,6 +790,9 @@ export class FiscalService {
         tenantId: baseRecord.tenantId,
         unidadeId: baseRecord.unidadeId,
         provedor: baseRecord.provedor,
+        providerConfig: params.providerConfig,
+        tipoNota: params.tipoNota,
+        environment: params.environment,
         comandaId: baseRecord.comandaId,
         numeroMesaOuComanda: baseRecord.numeroMesaOuComanda,
         formaPagamento: baseRecord.formaPagamento,
@@ -514,18 +803,19 @@ export class FiscalService {
         nomeCliente: baseRecord.nomeCliente
       });
 
-      baseRecord.status = 'Autorizada';
-      baseRecord.chaveAcesso = result.chaveAcesso;
-      baseRecord.protocoloAutorizacao = result.protocoloAutorizacao;
-      baseRecord.urlDanfe = result.urlDanfe;
-      baseRecord.urlXml = result.urlXml;
+      baseRecord.status = result.dispensada ? 'Dispensada' : 'Autorizada';
+      baseRecord.provedorEstrategia = result.provedorEstrategia;
+      baseRecord.tipoNota = result.tipoNota;
+      baseRecord.chaveAcesso = result.chaveAcesso || undefined;
+      baseRecord.protocoloAutorizacao = result.protocoloAutorizacao || undefined;
+      baseRecord.urlDanfe = result.urlDanfe || undefined;
+      baseRecord.urlXml = result.urlXml || undefined;
       baseRecord.emitidaEm = result.autorizadaEm;
       baseRecord.atualizadoEm = result.autorizadaEm;
       return this.db.saveNotaFiscal(baseRecord, params.eventIdToMark);
     } catch (err) {
       const updatedAt = new Date().toISOString();
       if (err instanceof FiscalNetworkError) {
-        // REGRA 4 (Contingencia): erro de rede / SEFAZ offline grava como Contingencia_Pendente
         baseRecord.status = 'Contingencia_Pendente';
         baseRecord.ultimoErro = err.message;
         baseRecord.proximaTentativaEm = new Date(Date.now() + 5 * 60 * 1000).toISOString();
@@ -535,15 +825,12 @@ export class FiscalService {
 
       baseRecord.status = 'Rejeitada';
       baseRecord.ultimoErro =
-        err instanceof Error ? err.message : 'Erro fiscal desconhecido ao emitir NFC-e.';
+        err instanceof Error ? err.message : 'Erro fiscal desconhecido ao emitir nota.';
       baseRecord.atualizadoEm = updatedAt;
       return this.db.saveNotaFiscal(baseRecord, params.eventIdToMark);
     }
   }
 
-  /**
-   * Handler do evento EmissaoFiscalAvulsaSolicitada (consumido via Message Broker).
-   */
   async handleEmissaoAvulsaEvent(
     event: DomainEvent<'EmissaoFiscalAvulsaSolicitada'>
   ): Promise<NotaFiscalRecord> {
@@ -555,13 +842,18 @@ export class FiscalService {
 
     const p = event.payload;
     const opUuid = p.opUuid || `avulsa:${p.solicitacaoId}`;
+    const resolved = this.resolveProviderAndConfig(p.provedorPreferencial, p.providerConfig);
     return this.emitirNotaIndividual({
       tenantId: event.tenantId,
       unidadeId: p.unidadeId,
       opUuid,
       origemSolicitacao: 'avulsa',
       solicitanteId: p.operadorId,
-      provedor: this.normalizeProvedor(p.provedorPreferencial),
+      provedorDisplay: resolved.provedorDisplay,
+      provedorEstrategia: resolved.provedorEstrategia,
+      tipoNota: resolved.tipoNota,
+      environment: resolved.environment,
+      providerConfig: resolved.effectiveConfig,
       comandaId: p.comandaId,
       numeroMesaOuComanda: p.numeroMesaOuComanda,
       formaPagamento: p.formaPagamento,
@@ -573,11 +865,6 @@ export class FiscalService {
     });
   }
 
-  /**
-   * Handler do evento EmissaoFiscalEmLoteSolicitada (consumido via Message Broker).
-   * Registra o lote imediatamente e dispara o processamento em background,
-   * emitindo LoteFiscalProcessado ao finalizar.
-   */
   async handleEmissaoEmLoteEvent(
     event: DomainEvent<'EmissaoFiscalEmLoteSolicitada'>
   ): Promise<LoteFiscalRecord> {
@@ -589,7 +876,7 @@ export class FiscalService {
       return existing;
     }
 
-    const provedor = this.normalizeProvedor(p.provedorPreferencial);
+    const resolved = this.resolveProviderAndConfig(p.provedorPreferencial, p.providerConfig);
     const now = new Date().toISOString();
     const loteInicial: LoteFiscalRecord = {
       id: p.loteId || `lote-${crypto.randomUUID()}`,
@@ -597,7 +884,9 @@ export class FiscalService {
       tenantId: event.tenantId,
       unidadeId: p.unidadeId,
       gerenteId: p.gerenteId,
-      provedor,
+      provedor: resolved.provedorDisplay,
+      tipoNota: resolved.tipoNota,
+      ambienteFiscal: resolved.environment,
       status: 'Em_Processamento',
       totalSolicitadas: Array.isArray(p.notas) ? p.notas.length : 0,
       totalSucesso: 0,
@@ -611,12 +900,12 @@ export class FiscalService {
 
     this.db.saveLoteFiscal(loteInicial, event.eventId);
 
-    // Processamento assincrono em background (nao bloqueia o consumidor do broker nem a requisicao HTTP)
     const job = new Promise<void>((resolve) => {
       setImmediate(() => {
         void this.executarLoteEmBackground(
           loteInicial,
           Array.isArray(p.notas) ? p.notas : [],
+          resolved,
           event.correlationId
         ).finally(resolve);
       });
@@ -633,6 +922,13 @@ export class FiscalService {
   private async executarLoteEmBackground(
     lote: LoteFiscalRecord,
     notasSolicitadas: EmissaoFiscalLoteItemPayload[],
+    resolved: {
+      provedorDisplay: FiscalCloudProvider | FiscalProviderType;
+      provedorEstrategia: FiscalProviderType;
+      tipoNota: FiscalDocumentKind;
+      environment: FiscalEnvironment;
+      effectiveConfig: FiscalProviderConfig;
+    },
     correlationId: string
   ): Promise<void> {
     const resultados: LoteFiscalNotaResultado[] = [];
@@ -650,7 +946,11 @@ export class FiscalService {
         origemSolicitacao: 'lote',
         loteId: lote.id,
         solicitanteId: lote.gerenteId,
-        provedor: lote.provedor,
+        provedorDisplay: resolved.provedorDisplay,
+        provedorEstrategia: resolved.provedorEstrategia,
+        tipoNota: resolved.tipoNota,
+        environment: resolved.environment,
+        providerConfig: resolved.effectiveConfig,
         comandaId: item.comandaId,
         numeroMesaOuComanda: item.numeroMesaOuComanda,
         formaPagamento: item.formaPagamento,
@@ -676,6 +976,8 @@ export class FiscalService {
         numeroMesaOuComanda: nota.numeroMesaOuComanda,
         status: isSucesso ? 'Sucesso' : 'Falha',
         statusInterno: nota.status,
+        tipoNota: nota.tipoNota,
+        provedorEstrategia: nota.provedorEstrategia,
         documentoCliente: nota.documentoCliente,
         nomeCliente: nota.nomeCliente,
         chaveAcesso: nota.chaveAcesso,
@@ -711,6 +1013,7 @@ export class FiscalService {
         unidadeId: loteFinal.unidadeId,
         gerenteId: loteFinal.gerenteId,
         provedor: loteFinal.provedor,
+        tipoNota: loteFinal.tipoNota,
         totalSolicitadas: loteFinal.totalSolicitadas,
         totalSucesso: loteFinal.totalSucesso,
         totalFalha: loteFinal.totalFalha,
@@ -724,9 +1027,6 @@ export class FiscalService {
     await this.flushOutbox();
   }
 
-  /**
-   * Acionamento via HTTP/API para solicitar emissao avulsa sob demanda (sem acoplar ao PDV).
-   */
   async solicitarEmissaoAvulsa(
     tenantId: number,
     payload: EmissaoFiscalAvulsaSolicitadaPayload,
@@ -745,9 +1045,6 @@ export class FiscalService {
     return this.handleEmissaoAvulsaEvent(event);
   }
 
-  /**
-   * Acionamento via HTTP/API para disparar um lote em background.
-   */
   async solicitarEmissaoEmLote(
     tenantId: number,
     payload: EmissaoFiscalEmLoteSolicitadaPayload,
@@ -766,12 +1063,10 @@ export class FiscalService {
     return this.handleEmissaoEmLoteEvent(event);
   }
 
-  /**
-   * Reenvia todas as notas salvas em Contingencia_Pendente de um tenant quando a SEFAZ/rede voltar.
-   */
   async reenviarContingenciasPendentes(
     tenantId: number,
-    unidadeId?: number
+    unidadeId?: number,
+    providerConfigOverride?: FiscalProviderConfig
   ): Promise<{
     totalAvaliadas: number;
     autorizadas: NotaFiscalRecord[];
@@ -788,12 +1083,25 @@ export class FiscalService {
         ...nota,
         tentativasEnvio: nota.tentativasEnvio + 1
       };
+      const strategyKey = normalizeProviderType(
+        providerConfigOverride?.provider || updated.provedorEstrategia || updated.provedor
+      );
+      const effectiveConfig: FiscalProviderConfig = providerConfigOverride || {
+        provider: strategyKey,
+        apiKey: '',
+        environment: updated.ambienteFiscal || 'producao',
+        tipoNota: updated.tipoNota || (strategyKey === 'enotas' ? 'NFSE' : 'NFCE')
+      };
+
       try {
         const result = await this.partnerClient.emitirNfce({
           notaFiscalId: updated.id,
           tenantId: updated.tenantId,
           unidadeId: updated.unidadeId,
           provedor: updated.provedor,
+          providerConfig: effectiveConfig,
+          tipoNota: effectiveConfig.tipoNota,
+          environment: effectiveConfig.environment,
           comandaId: updated.comandaId,
           numeroMesaOuComanda: updated.numeroMesaOuComanda,
           formaPagamento: updated.formaPagamento,
@@ -804,11 +1112,11 @@ export class FiscalService {
           nomeCliente: updated.nomeCliente
         });
 
-        updated.status = 'Autorizada';
-        updated.chaveAcesso = result.chaveAcesso;
-        updated.protocoloAutorizacao = result.protocoloAutorizacao;
-        updated.urlDanfe = result.urlDanfe;
-        updated.urlXml = result.urlXml;
+        updated.status = result.dispensada ? 'Dispensada' : 'Autorizada';
+        updated.chaveAcesso = result.chaveAcesso || undefined;
+        updated.protocoloAutorizacao = result.protocoloAutorizacao || undefined;
+        updated.urlDanfe = result.urlDanfe || undefined;
+        updated.urlXml = result.urlXml || undefined;
         updated.emitidaEm = result.autorizadaEm;
         updated.atualizadoEm = result.autorizadaEm;
         updated.ultimoErro = undefined;
@@ -869,6 +1177,7 @@ export class FiscalService {
       modoEmissao: 'sob_demanda_manual_e_lote',
       emissaoAutomaticaNoFechamento: false,
       provedorPadrao: this.defaultProvider,
+      estrategiasDisponiveis: ['focus', 'plugnotas', 'enotas', 'none'],
       tenantId,
       totalNotas: notas.length,
       totalAutorizadas: notas.filter((n) => n.status === 'Autorizada').length,

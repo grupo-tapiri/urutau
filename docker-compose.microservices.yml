@@ -195,9 +195,82 @@ services:
       FISCAL_API_BASE_URL: ${FISCAL_API_BASE_URL:-}
       FISCAL_FOCUS_NFE_TOKEN: ${FISCAL_FOCUS_NFE_TOKEN:-}
       FISCAL_PLUGNOTAS_TOKEN: ${FISCAL_PLUGNOTAS_TOKEN:-}
+      FISCAL_ENOTAS_TOKEN: ${FISCAL_ENOTAS_TOKEN:-}
       BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:-troque_esta_senha_segura}@rabbitmq:5672
     volumes:
       - fiscal_data:/app/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+
+  agendamento-service:
+    build:
+      context: .
+      dockerfile: services/agendamento-service/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      AGENDAMENTO_PORT: 4009
+      AGENDAMENTO_DB_PATH: /app/data/agendamento-service.db.json
+      EVENT_BROKER_DIR: /app/data/event-broker
+      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:-troque_esta_senha_segura}@rabbitmq:5672
+    volumes:
+      - agendamento_data:/app/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+
+  talentos-service:
+    build:
+      context: .
+      dockerfile: services/talentos-service/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      TALENTOS_PORT: 4010
+      TALENTOS_DB_PATH: /app/data/talentos-service.db.json
+      EVENT_BROKER_DIR: /app/data/event-broker
+      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:-troque_esta_senha_segura}@rabbitmq:5672
+    volumes:
+      - talentos_data:/app/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+
+  parceiros-service:
+    build:
+      context: .
+      dockerfile: services/parceiros-service/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PARCEIROS_PORT: 4011
+      PARCEIROS_DB_PATH: /app/data/parceiros-service.db.json
+      EVENT_BROKER_DIR: /app/data/event-broker
+      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:-troque_esta_senha_segura}@rabbitmq:5672
+    volumes:
+      - parceiros_data:/app/data
     logging:
       driver: json-file
       options:
@@ -218,3 +291,6 @@ volumes:
   rh_data:
   governanca_data:
   fiscal_data:
+  agendamento_data:
+  talentos_data:
+  parceiros_data:

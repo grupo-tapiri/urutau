@@ -197,6 +197,122 @@ export function createRhApp(service: RhService) {
     }
   });
 
+  app.get('/rh/vagas', (req, res) => {
+    const tenantId = Number(req.headers['x-tenant-id'] || req.query.tenantId || 0);
+    if (tenantId <= 0) return res.status(400).json({ erro: 'tenantId obrigatorio.' });
+    return res.json({ ok: true, vagas: service.listJobs(tenantId) });
+  });
+
+  app.post('/rh/vagas', async (req, res) => {
+    try {
+      const tenantId = Number(req.headers['x-tenant-id'] || req.body?.tenantId || 0);
+      if (tenantId <= 0) return res.status(400).json({ erro: 'tenantId obrigatorio.' });
+      const body = req.body || {};
+      const vaga = await service.publishJobOrShift({
+        vagaId: body.vagaId,
+        tenantId,
+        companyName: String(body.companyName || `Empresa #${tenantId}`),
+        unidadeId: Number(body.unidadeId || 1),
+        titulo: String(body.titulo || ''),
+        descricao: String(body.descricao || ''),
+        area: String(body.area || 'Operacoes'),
+        regiao: String(body.regiao || 'Regiao Metropolitana'),
+        contractType: body.contractType || 'FREELANCER',
+        cargo: String(body.cargo || ''),
+        valorCentavos:
+          typeof body.valorCentavos === 'number'
+            ? body.valorCentavos
+            : Math.round(Number(body.valor || 0) * 100),
+        periodoReferencia: String(body.periodoReferencia || 'A combinar'),
+        allowedModulesSugeridos: Array.isArray(body.allowedModulesSugeridos)
+          ? body.allowedModulesSugeridos
+          : ['escala'],
+        correlationId: req.headers['x-correlation-id']
+          ? String(req.headers['x-correlation-id'])
+          : undefined
+      });
+      return res.status(201).json({ ok: true, vaga });
+    } catch (err: unknown) {
+      return res.status(400).json({
+        erro: err instanceof Error ? err.message : 'Erro ao publicar vaga ou diaria.'
+      });
+    }
+  });
+
+  app.get('/rh/candidaturas', (req, res) => {
+    const tenantId = Number(req.headers['x-tenant-id'] || req.query.tenantId || 0);
+    if (tenantId <= 0) return res.status(400).json({ erro: 'tenantId obrigatorio.' });
+    const vagaId = req.query.vagaId ? String(req.query.vagaId) : undefined;
+    return res.json({ ok: true, candidaturas: service.listCandidateApplications(tenantId, vagaId) });
+  });
+
+  app.post('/rh/candidaturas/:candidaturaId/aprovar', async (req, res) => {
+    try {
+      const tenantId = Number(req.headers['x-tenant-id'] || req.body?.tenantId || 0);
+      const candidaturaId = String(req.params.candidaturaId || '').trim();
+      if (tenantId <= 0 || !candidaturaId) {
+        return res.status(400).json({ erro: 'tenantId e candidaturaId obrigatorios.' });
+      }
+      const body = req.body || {};
+      const result = await service.approveCandidate({
+        tenantId,
+        companyName: String(body.companyName || `Empresa #${tenantId}`),
+        candidaturaId,
+        cargo: body.cargo,
+        contractType: body.contractType,
+        allowedModules: Array.isArray(body.allowedModules) ? body.allowedModules : undefined,
+        aprovadoPorUsuarioId: Number(req.headers['x-user-id'] || body.aprovadoPorUsuarioId || 1),
+        correlationId: req.headers['x-correlation-id']
+          ? String(req.headers['x-correlation-id'])
+          : undefined
+      });
+      return res.json({ ok: true, ...result });
+    } catch (err: unknown) {
+      return res.status(400).json({
+        erro: err instanceof Error ? err.message : 'Erro ao aprovar candidatura.'
+      });
+    }
+  });
+
+  app.post('/rh/colaboradores/shadow', async (req, res) => {
+    try {
+      const tenantId = Number(req.headers['x-tenant-id'] || req.body?.tenantId || 0);
+      if (tenantId <= 0) return res.status(400).json({ erro: 'tenantId obrigatorio.' });
+      const body = req.body || {};
+      const colaborador = await service.registerShadowWorker({
+        tenantId,
+        unidadeId: Number(body.unidadeId || 1),
+        nome: String(body.nome || ''),
+        cpf: String(body.cpf || ''),
+        cargo: body.cargo ? String(body.cargo) : 'Freelancer',
+        telefone: body.telefone ? String(body.telefone) : undefined,
+        chavePix: body.chavePix ? String(body.chavePix) : undefined,
+        correlationId: req.headers['x-correlation-id']
+          ? String(req.headers['x-correlation-id'])
+          : undefined
+      });
+      return res.status(201).json({ ok: true, colaborador });
+    } catch (err: unknown) {
+      return res.status(400).json({
+        erro: err instanceof Error ? err.message : 'Erro ao cadastrar trabalhador previo.'
+      });
+    }
+  });
+
+  app.post('/rh/colaboradores/:id/avaliar', (req, res) => {
+    const tenantId = Number(req.headers['x-tenant-id'] || req.body?.tenantId || 0);
+    const id = Number(req.params.id || 0);
+    if (tenantId <= 0 || id <= 0) return res.status(400).json({ erro: 'tenantId e id obrigatorios.' });
+    const updated = service.rateEmployee(
+      tenantId,
+      id,
+      Number(req.body?.nota || 5),
+      String(req.body?.comentario || '')
+    );
+    if (!updated) return res.status(404).json({ erro: 'Colaborador nao encontrado.' });
+    return res.json({ ok: true, colaborador: updated });
+  });
+
   return app;
 }
 

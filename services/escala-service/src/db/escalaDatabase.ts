@@ -1,6 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { EscalaMovementType } from '../../../../packages/shared-events/src/index.ts';
+import type {
+  EscalaMovementType,
+  ShadowAccountStatus
+} from '../../../../packages/shared-events/src/index.ts';
+
+export function normalizeEscalaCpfDigits(raw: unknown): string {
+  return String(raw || '').replace(/\D/g, '');
+}
 
 export interface EscalaFixedScheduleRecord {
   tenantId: number;
@@ -18,6 +25,13 @@ export interface EscalaMovementRecord {
   opUuid: string;
   tenantId: number;
   colaboradorId: number;
+  nomeColaborador?: string;
+  cpf?: string;
+  telefone?: string;
+  chavePix?: string;
+  statusConta?: ShadowAccountStatus;
+  workerId?: string;
+  reivindicadoEm?: string;
   unidadeId: number;
   setorId: number;
   dataReferencia: string;
@@ -324,6 +338,50 @@ export class EscalaDatabase {
 
     this.persist();
     return true;
+  }
+
+  reconcileShadowMovementsByCpfWithOutbox(
+    inboundEventId: string,
+    cpfDigits: string,
+    workerId: string,
+    reivindicadoEm: string,
+    outboxFactory: (reconciled: EscalaMovementRecord[]) => any[]
+  ): { alreadyProcessed: boolean; reconciledCount: number } {
+    if (this.state.processedEventIds.includes(inboundEventId)) {
+      return { alreadyProcessed: true, reconciledCount: 0 };
+    }
+    this.state.processedEventIds.push(inboundEventId);
+
+    const reconciled: EscalaMovementRecord[] = [];
+    for (const mov of this.state.movimentos) {
+      if (
+        !mov.arquivadoLegal &&
+        mov.cpf === cpfDigits &&
+        mov.statusConta === 'SHADOW_NAO_REGISTRADO'
+      ) {
+        mov.statusConta = 'VINCULO_ATIVO';
+        mov.workerId = workerId;
+        mov.reivindicadoEm = reivindicadoEm;
+        mov.atualizadoEm = reivindicadoEm;
+        reconciled.push(mov);
+      }
+    }
+
+    if (reconciled.length > 0) {
+      const now = new Date().toISOString();
+      for (const ev of outboxFactory(reconciled)) {
+        this.state.outbox.push({
+          id: ev.eventId,
+          event: ev,
+          status: 'pending',
+          attempts: 0,
+          createdAt: now
+        });
+      }
+    }
+
+    this.persist();
+    return { alreadyProcessed: false, reconciledCount: reconciled.length };
   }
 
   getPendingOutbox(): EscalaOutboxRecord[] {

@@ -2,8 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type {
   FiscalCloudProvider,
+  FiscalDocumentKind,
+  FiscalEnvironment,
   FiscalItemNotaContract,
   FiscalNotaStatusInterno,
+  FiscalProviderType,
   LoteFiscalNotaResultado
 } from '../../../../packages/shared-events/src/index.ts';
 
@@ -17,7 +20,10 @@ export interface NotaFiscalRecord {
   comandaId: string;
   numeroMesaOuComanda: string;
   solicitanteId: number;
-  provedor: FiscalCloudProvider;
+  provedor: FiscalCloudProvider | FiscalProviderType;
+  provedorEstrategia?: FiscalProviderType;
+  tipoNota?: FiscalDocumentKind;
+  ambienteFiscal?: FiscalEnvironment;
   formaPagamento: 'pix' | 'credito' | 'debito' | 'dinheiro' | 'misto';
   valorTotalCentavos: number;
   itens: FiscalItemNotaContract[];
@@ -44,7 +50,9 @@ export interface LoteFiscalRecord {
   tenantId: number;
   unidadeId: number;
   gerenteId: number;
-  provedor: FiscalCloudProvider;
+  provedor: FiscalCloudProvider | FiscalProviderType;
+  tipoNota?: FiscalDocumentKind;
+  ambienteFiscal?: FiscalEnvironment;
   status: 'Em_Processamento' | 'Concluido' | 'Concluido_Com_Falhas';
   totalSolicitadas: number;
   totalSucesso: number;

@@ -36,6 +36,9 @@ export type ServiceName =
   | 'rh-service'
   | 'governanca-service'
   | 'fiscal-service'
+  | 'agendamento-service'
+  | 'talentos-service'
+  | 'parceiros-service'
   | 'financeiro-service'
   | 'rh-escalas-service'
   | 'comunicacao-wpp-service'
@@ -439,16 +442,27 @@ export interface ComplianceBackupCompletedPayload {
 }
 
 // ============================================================================
-// 12. MOTOR FISCAL NFC-e SOB DEMANDA (fiscal-service — 100% NUVEM)
+// 12. MOTOR FISCAL NFC-e / NF-e / NFS-e SOB DEMANDA (fiscal-service — 100% NUVEM)
 // ============================================================================
 export type FiscalCloudProvider = 'focus_nfe' | 'plugnotas';
+export type FiscalProviderType = 'focus' | 'plugnotas' | 'enotas' | 'none';
+export type FiscalEnvironment = 'homologacao' | 'producao';
+export type FiscalDocumentKind = 'NFCE' | 'NFE' | 'NFSE';
+
+export interface FiscalProviderConfig {
+  provider: FiscalProviderType;
+  apiKey: string;
+  environment: FiscalEnvironment;
+  tipoNota: FiscalDocumentKind;
+}
 
 export type FiscalNotaStatusInterno =
   | 'Pendente'
   | 'Autorizada'
   | 'Contingencia_Pendente'
   | 'Rejeitada'
-  | 'Cancelada';
+  | 'Cancelada'
+  | 'Dispensada';
 
 export interface FiscalItemNotaContract {
   produtoId: number;
@@ -456,6 +470,7 @@ export interface FiscalItemNotaContract {
   descricao: string;
   ncm?: string;
   cfop?: string;
+  codigoServicoMunicipal?: string;
   quantidade: number;
   valorUnitarioCentavos: number;
   valorTotalCentavos: number;
@@ -471,11 +486,13 @@ export interface EmissaoFiscalAvulsaSolicitadaPayload {
   formaPagamento: 'pix' | 'credito' | 'debito' | 'dinheiro' | 'misto';
   valorTotalCentavos: number;
   itens: FiscalItemNotaContract[];
-  /** CPF (11 digitos) ou CNPJ (14 digitos) opcional do consumidor na NFC-e */
+  /** CPF (11 digitos) ou CNPJ (14 digitos) opcional do consumidor na NFC-e / NFS-e */
   documentoCliente?: string;
-  /** Nome ou razao social opcional do consumidor na NFC-e */
+  /** Nome ou razao social opcional do consumidor na NFC-e / NFS-e */
   nomeCliente?: string;
   provedorPreferencial?: FiscalCloudProvider;
+  /** Configuracao dinamica BYOK definida pelo cliente na Governanca (Strategy Pattern) */
+  providerConfig?: FiscalProviderConfig;
 }
 
 export interface EmissaoFiscalLoteItemPayload {
@@ -485,9 +502,9 @@ export interface EmissaoFiscalLoteItemPayload {
   formaPagamento: 'pix' | 'credito' | 'debito' | 'dinheiro' | 'misto';
   valorTotalCentavos: number;
   itens: FiscalItemNotaContract[];
-  /** CPF (11 digitos) ou CNPJ (14 digitos) opcional do consumidor na NFC-e */
+  /** CPF (11 digitos) ou CNPJ (14 digitos) opcional do consumidor na NFC-e / NFS-e */
   documentoCliente?: string;
-  /** Nome ou razao social opcional do consumidor na NFC-e */
+  /** Nome ou razao social opcional do consumidor na NFC-e / NFS-e */
   nomeCliente?: string;
 }
 
@@ -497,6 +514,8 @@ export interface EmissaoFiscalEmLoteSolicitadaPayload {
   unidadeId: number;
   gerenteId: number;
   provedorPreferencial?: FiscalCloudProvider;
+  /** Configuracao dinamica BYOK definida pelo cliente na Governanca (Strategy Pattern) */
+  providerConfig?: FiscalProviderConfig;
   notas: EmissaoFiscalLoteItemPayload[];
 }
 
@@ -506,6 +525,8 @@ export interface LoteFiscalNotaResultado {
   numeroMesaOuComanda: string;
   status: 'Sucesso' | 'Falha';
   statusInterno: FiscalNotaStatusInterno;
+  tipoNota?: FiscalDocumentKind;
+  provedorEstrategia?: FiscalProviderType;
   documentoCliente?: string;
   nomeCliente?: string;
   chaveAcesso?: string;
@@ -518,13 +539,164 @@ export interface LoteFiscalProcessadoPayload {
   loteId: string;
   unidadeId: number;
   gerenteId: number;
-  provedor: FiscalCloudProvider;
+  provedor: FiscalCloudProvider | FiscalProviderType;
+  tipoNota?: FiscalDocumentKind;
   totalSolicitadas: number;
   totalSucesso: number;
   totalFalha: number;
   totalContingenciaPendente: number;
   resultados: LoteFiscalNotaResultado[];
   processadoEm: string;
+}
+
+// ============================================================================
+// 13. ERP MULTI-SEGMENTO ADAPTATIVO & IDENTIDADE GLOBAL (governanca-service)
+// ============================================================================
+export type BusinessSegment = 'restaurante' | 'mercado' | 'clinica' | 'autonomo';
+
+export type AdaptiveModuleId =
+  | 'pdv'
+  | 'mesas'
+  | 'reservas'
+  | 'agendamento'
+  | 'caixa'
+  | 'estoque'
+  | 'escala'
+  | 'rh'
+  | 'fiscal'
+  | 'parceiros';
+
+export type AdaptiveModulesMap = Record<AdaptiveModuleId, boolean>;
+
+export type WorkerContractType = 'CLT' | 'FREELANCER' | 'TEMPORARIO';
+
+export interface GovernancaBusinessProfileUpdatedPayload {
+  businessSegment: BusinessSegment;
+  enabledModules: AdaptiveModulesMap;
+  atualizadoPorUsuarioId: number;
+}
+
+export interface GovernancaFiscalConfigUpdatedPayload {
+  provider: FiscalProviderType;
+  environment: FiscalEnvironment;
+  tipoNota: FiscalDocumentKind;
+  hasApiKey: boolean;
+  atualizadoPorUsuarioId: number;
+}
+
+// ============================================================================
+// 14. AGENDAMENTO DE CONSULTAS & SERVICOS (agendamento-service)
+// ============================================================================
+export interface AgendamentoConfirmadoPayload {
+  agendamentoId: string;
+  unidadeId: number;
+  clienteNome: string;
+  clienteTelefone?: string;
+  documentoCliente?: string;
+  profissionalNome: string;
+  procedimento: string;
+  dataHoraInicio: string;
+  duracaoMinutos: number;
+  valorCentavos: number;
+}
+
+export interface AgendamentoConcluidoPayload {
+  agendamentoId: string;
+  unidadeId: number;
+  clienteNome: string;
+  documentoCliente?: string;
+  procedimento: string;
+  valorCentavos: number;
+  concluidoEm: string;
+}
+
+export interface AgendamentoCanceladoPayload {
+  agendamentoId: string;
+  unidadeId: number;
+  motivo: string;
+  canceladoEm: string;
+}
+
+// ============================================================================
+// 15. ECOSSISTEMA EMPRESAS <-> TRABALHADORES (rh-service <-> talentos-service <-> governanca-service)
+// ============================================================================
+export interface VagaOuDiariaPublicadaPayload {
+  vagaId: string;
+  companyId: number;
+  companyName: string;
+  unidadeId: number;
+  titulo: string;
+  descricao: string;
+  area: string;
+  regiao: string;
+  contractType: WorkerContractType;
+  cargo: string;
+  valorCentavos: number;
+  periodoReferencia: string;
+  allowedModulesSugeridos: AdaptiveModuleId[];
+  publicadaEm: string;
+}
+
+export interface CandidaturaTrabalhadorEnviadaPayload {
+  candidaturaId: string;
+  vagaId: string;
+  companyId: number;
+  workerId: string;
+  workerNome: string;
+  workerEmail?: string;
+  workerTelefone?: string;
+  areaPrincipal?: string;
+  habilidades: string[];
+  certificadosCount: number;
+  selosVerificadosCount: number;
+  mensagem?: string;
+  enviadaEm: string;
+}
+
+export interface VinculoTrabalhadorAprovadoPayload {
+  vinculoId: string;
+  candidaturaId?: string;
+  vagaId?: string;
+  companyId: number;
+  companyName: string;
+  workerId: string;
+  workerNome: string;
+  contractType: WorkerContractType;
+  cargo: string;
+  allowedModules: AdaptiveModuleId[];
+  aprovadoPorUsuarioId: number;
+  aprovadoEm: string;
+}
+
+// ============================================================================
+// 16. REDES B2B (parceiros-service) & REIVINDICACAO RETROATIVA (SHADOW PROFILES)
+// ============================================================================
+export type B2BRelationshipType = 'FORNECEDOR' | 'PARCEIRO_OPERACIONAL';
+export type B2BRelationshipStatus =
+  | 'AGUARDANDO_CADASTRO'
+  | 'VINCULO_ATIVO'
+  | 'PAUSADO'
+  | 'ENCERRADO';
+export type ShadowAccountStatus = 'SHADOW_NAO_REGISTRADO' | 'VINCULO_ATIVO';
+
+export interface DocumentoReivindicadoNaRedePayload {
+  tipo: 'CPF' | 'CNPJ';
+  /** Documento normalizado contendo apenas digitos (11 para CPF, 14 para CNPJ) */
+  documento: string;
+  /** workerId (quando CPF) ou companyId em string (quando CNPJ) */
+  entityId: string;
+  nome: string;
+  reivindicadoEm: string;
+}
+
+export interface HistoricoRetroativoSincronizadoPayload {
+  origemServico: ServiceName;
+  tipo: 'CPF' | 'CNPJ';
+  documento: string;
+  entityId: string;
+  registrosReconciliados: number;
+  resumoItens: string[];
+  sincronizadoEm: string;
 }
 
 // ============================================================================
@@ -568,13 +740,23 @@ export interface DomainEventMap {
   'governanca.access_request.created': GovernancaAccessRequestCreatedPayload;
   'governanca.access_request.decided': GovernancaAccessRequestDecidedPayload;
   'governanca.session.revoked': GovernancaSessionRevokedPayload;
+  'governanca.business_profile.updated': GovernancaBusinessProfileUpdatedPayload;
+  'governanca.fiscal_config.updated': GovernancaFiscalConfigUpdatedPayload;
   'messaging.whatsapp.dispatch_requested': MessagingWhatsappDispatchRequestedPayload;
   'messaging.whatsapp.delivered': MessagingWhatsappDeliveredPayload;
   'compliance.lgpd.anonymization_requested': ComplianceLgpdAnonymizationRequestedPayload;
   'compliance.backup.completed': ComplianceBackupCompletedPayload;
+  'agendamento.consulta.confirmada': AgendamentoConfirmadoPayload;
+  'agendamento.consulta.concluida': AgendamentoConcluidoPayload;
+  'agendamento.consulta.cancelada': AgendamentoCanceladoPayload;
   EmissaoFiscalAvulsaSolicitada: EmissaoFiscalAvulsaSolicitadaPayload;
   EmissaoFiscalEmLoteSolicitada: EmissaoFiscalEmLoteSolicitadaPayload;
   LoteFiscalProcessado: LoteFiscalProcessadoPayload;
+  VagaOuDiariaPublicada: VagaOuDiariaPublicadaPayload;
+  CandidaturaTrabalhadorEnviada: CandidaturaTrabalhadorEnviadaPayload;
+  VinculoTrabalhadorAprovado: VinculoTrabalhadorAprovadoPayload;
+  DocumentoReivindicadoNaRede: DocumentoReivindicadoNaRedePayload;
+  HistoricoRetroativoSincronizado: HistoricoRetroativoSincronizadoPayload;
 }
 
 export type DomainEventName = keyof DomainEventMap;

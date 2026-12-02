@@ -97,6 +97,24 @@ import {
   ReservasTab
 } from './components/OperationalTabsPart1';
 import {
+  EnvironmentPortalsHub,
+  TopContextSwitcher
+} from './components/EnvironmentPortalsHub';
+import { FiscalOnboardingWizard } from './components/FiscalOnboardingWizard';
+import { AgendamentoMotorView } from './motors/agendamento';
+import { TalentosMotorView } from './motors/talentos';
+import { ParceirosMotorView } from './motors/parceiros';
+import {
+  isTabAllowedByAdaptiveModules,
+  loadAdaptiveProfileForCompany,
+  loadSavedPortalContext,
+  saveAdaptiveProfileForCompany,
+  savePortalContext,
+  type AdaptiveTenantProfileState,
+  type WorkerCompanyMembershipView,
+  type WorkspacePortalContext
+} from './shared/adaptiveErpConfig';
+import {
   AuditLogsTab,
   CMVTab,
   ChecklistsTab,
@@ -799,6 +817,78 @@ export default function App() {
   const dynamicBranding = useDynamicBranding({
     companyId: Number(selectedEmpresaId || currentUser?.empresas_ids?.[0] || 0) || null
   });
+
+  const activeAdaptiveCompanyId = Number(selectedEmpresaId || currentUser?.empresas_ids?.[0] || 1);
+  const [adaptiveProfile, setAdaptiveProfile] = useState<AdaptiveTenantProfileState>(() =>
+    loadAdaptiveProfileForCompany(activeAdaptiveCompanyId)
+  );
+  const [portalContext, setPortalContext] = useState<WorkspacePortalContext>(
+    () => loadSavedPortalContext() || 'company'
+  );
+
+  useEffect(() => {
+    setAdaptiveProfile(loadAdaptiveProfileForCompany(activeAdaptiveCompanyId));
+  }, [activeAdaptiveCompanyId]);
+
+  const handleUpdateAdaptiveProfile = useCallback((next: AdaptiveTenantProfileState) => {
+    setAdaptiveProfile(next);
+    saveAdaptiveProfileForCompany(next);
+  }, []);
+
+  const workerMemberships = useMemo<WorkerCompanyMembershipView[]>(() => {
+    const allEmpresas = Array.isArray(erpData?.empresas) ? erpData.empresas : [];
+    const allowedIds: number[] = Array.isArray(currentUser?.empresas_ids)
+      ? currentUser.empresas_ids.map(Number).filter((n: number) => n > 0)
+      : isSuperAdminUser(currentUser)
+      ? allEmpresas.map((e: any) => Number(e.id))
+      : [];
+
+    const filtered = allEmpresas.filter((e: any) =>
+      isSuperAdminUser(currentUser) ? true : allowedIds.includes(Number(e.id))
+    );
+
+    return filtered.map((emp: any) => ({
+      vinculoId: `vinc_${currentUser?.id || 0}_${emp.id}`,
+      companyId: Number(emp.id),
+      companyName: String(emp.nome || `Empresa #${emp.id}`),
+      contractType:
+        String(currentUser?.cargo || '').toLowerCase().includes('freelancer')
+          ? 'FREELANCER'
+          : 'CLT',
+      cargo: String(currentUser?.cargo || currentUser?.tipo || 'Colaborador'),
+      allowedModules: Object.entries(adaptiveProfile.enabledModules)
+        .filter(([, enabled]) => enabled)
+        .map(([k]) => k as any),
+      ativo: true
+    }));
+  }, [erpData?.empresas, currentUser, adaptiveProfile.enabledModules]);
+
+  useEffect(() => {
+    if (
+      erpData &&
+      currentUser &&
+      !isSuperAdminUser(currentUser) &&
+      workerMemberships.length === 0 &&
+      portalContext !== 'personal'
+    ) {
+      setPortalContext('personal');
+      savePortalContext('personal');
+      setActiveTab('talentos');
+    }
+  }, [erpData, currentUser, workerMemberships.length, portalContext]);
+
+  const handleChangePortalContext = useCallback(
+    (nextCtx: WorkspacePortalContext) => {
+      setPortalContext(nextCtx);
+      savePortalContext(nextCtx);
+      if (nextCtx === 'personal') {
+        setActiveTab('talentos');
+      } else if (activeTab === 'talentos') {
+        setActiveTab('home');
+      }
+    },
+    [activeTab]
+  );
 
   const [accentHex, setAccentHex] = useState<string>('#10B981');
   const [brandConfig, setBrandConfig] = useState<BrandIdentityConfig>(() => {
@@ -3424,6 +3514,12 @@ export default function App() {
     if (tabOverrides[tabId]?.hidden) {
       return false;
     }
+    if (portalContext === 'personal') {
+      return tabId === 'talentos';
+    }
+    if (!isTabAllowedByAdaptiveModules(tabId, adaptiveProfile.enabledModules)) {
+      return false;
+    }
     if (isSuperAdminUser(currentUser)) {
       return true;
     }
@@ -3674,6 +3770,18 @@ export default function App() {
           }`}
         >
       <StagingEnvironmentTopBanner onAfterReset={fetchAllData} />
+      <TopContextSwitcher
+        portalContext={portalContext}
+        onChangePortalContext={handleChangePortalContext}
+        memberships={workerMemberships}
+        activeCompanyId={selectedEmpresaId}
+        onSelectCompany={(empId) => {
+          setSelectedEmpresaId(empId);
+          setPortalContext('company');
+          savePortalContext('company');
+        }}
+        businessSegment={adaptiveProfile.businessSegment}
+      />
       {estaSimulandoColaborador && (
         <div className="w-full shrink-0 bg-[#F59E0B] text-[#05100C] px-3 sm:px-6 py-1.5 flex items-center justify-between gap-2 z-50 shadow-md border-b border-black/20">
           <div className="flex items-center gap-2 text-xs font-bold min-w-0 truncate">
@@ -4822,7 +4930,53 @@ export default function App() {
                   </RequirePerimeter>
                 )}
                 {activeTab === 'reservas' && <ReservasTab {...commonProps} />}
-                {activeTab === 'portais' && <PortaisTab {...commonProps} />}
+                {activeTab === 'agendamento' && (
+                  <AgendamentoMotorView
+                    companyId={activeAdaptiveCompanyId}
+                    companyName={empresaAtivaObj?.nome || brandConfig.companyName || 'Unidade Ativa'}
+                    businessSegment={adaptiveProfile.businessSegment}
+                  />
+                )}
+                {activeTab === 'fiscal' && (
+                  <FiscalOnboardingWizard
+                    companyId={activeAdaptiveCompanyId}
+                    companyName={empresaAtivaObj?.nome || brandConfig.companyName || 'Empresa Ativa'}
+                    businessSegment={adaptiveProfile.businessSegment}
+                    currentConfig={adaptiveProfile.fiscalConfig}
+                    onConfigSaved={(nextFiscal) =>
+                      handleUpdateAdaptiveProfile({
+                        ...adaptiveProfile,
+                        fiscalConfig: nextFiscal,
+                        updatedAt: new Date().toISOString()
+                      })
+                    }
+                  />
+                )}
+                {activeTab === 'talentos' && (
+                  <TalentosMotorView
+                    workerId={String(currentUser?.id || 'wrk_local')}
+                    workerName={String(currentUser?.nome || 'Profissional Urutau')}
+                    workerCpf={currentUser?.cpf || currentUser?.documento}
+                    memberships={workerMemberships}
+                  />
+                )}
+                {activeTab === 'parceiros' && (
+                  <ParceirosMotorView
+                    companyId={activeAdaptiveCompanyId}
+                    companyName={empresaAtivaObj?.nome || brandConfig.companyName || 'Empresa Ativa'}
+                  />
+                )}
+                {activeTab === 'portais' && (
+                  <div className="space-y-6">
+                    <EnvironmentPortalsHub
+                      profile={adaptiveProfile}
+                      companyName={empresaAtivaObj?.nome || brandConfig.companyName || 'Empresa Ativa'}
+                      onUpdateProfile={handleUpdateAdaptiveProfile}
+                      onOpenFiscalWizard={() => handleSelectTab('fiscal')}
+                    />
+                    <PortaisTab {...commonProps} />
+                  </div>
+                )}
                 {activeTab === 'chat' && <ChatAppsTab {...commonProps} />}
                 {activeTab === 'caixa' && <CaixaTab {...commonProps} />}
                 {activeTab === 'estoque' && <EstoqueTab {...commonProps} />}

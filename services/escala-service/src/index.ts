@@ -145,6 +145,42 @@ export function createEscalaApp(service: EscalaService) {
     return res.json({ ok: true, alertas: service.listCoverageAlerts(tenantId, unidadeId) });
   });
 
+  app.post('/escala/shadow-agendar', async (req, res) => {
+    try {
+      const tenantId = Number(req.headers['x-tenant-id'] || req.body?.tenantId || 0);
+      if (tenantId <= 0) return res.status(400).json({ erro: 'tenantId obrigatorio.' });
+      const body = req.body || {};
+      const result = await service.scheduleShadowWorker({
+        opUuid:
+          body.opUuid ||
+          body.op_uuid ||
+          (req.headers['idempotency-key'] ? String(req.headers['idempotency-key']) : undefined),
+        tenantId,
+        unidadeId: Number(body.unidadeId || body.unidade_id || 1),
+        setorId: Number(body.setorId || body.setor_id || 0),
+        nome: String(body.nome || ''),
+        cpf: String(body.cpf || ''),
+        telefone: body.telefone ? String(body.telefone) : undefined,
+        chavePix: body.chavePix ? String(body.chavePix) : undefined,
+        dataReferencia: body.dataReferencia || body.data,
+        tipo: body.tipo ? String(body.tipo) : 'reforco',
+        motivo: body.motivo ? String(body.motivo) : undefined,
+        correlationId: req.headers['x-correlation-id']
+          ? String(req.headers['x-correlation-id'])
+          : undefined
+      });
+      return res.status(result.idempotentReplay ? 200 : 201).json({
+        ok: true,
+        movimento: result.movement,
+        idempotentReplay: result.idempotentReplay
+      });
+    } catch (err: unknown) {
+      return res.status(400).json({
+        erro: err instanceof Error ? err.message : 'Erro ao escalar trabalhador previo.'
+      });
+    }
+  });
+
   return app;
 }
 

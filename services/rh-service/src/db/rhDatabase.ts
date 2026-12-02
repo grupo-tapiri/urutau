@@ -1,5 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import type {
+  AdaptiveModuleId,
+  ShadowAccountStatus,
+  WorkerContractType
+} from '../../../../packages/shared-events/src/index.ts';
+
+export function normalizeRhCpfDigits(raw: unknown): string {
+  return String(raw || '').replace(/\D/g, '');
+}
 
 export interface RhRoleRecord {
   id: string;
@@ -13,12 +22,25 @@ export interface RhRoleRecord {
   atualizadoEm: string;
 }
 
+export interface RhEmployeeEvaluation {
+  id: string;
+  nota: number;
+  comentario: string;
+  registradoEm: string;
+}
+
 export interface RhEmployeeRecord {
   id: number;
   tenantId: number;
   unidadeId: number;
   nome: string;
   cargo: string;
+  cpf?: string;
+  chavePix?: string;
+  statusConta?: ShadowAccountStatus;
+  workerId?: string;
+  reivindicadoEm?: string;
+  avaliacoes?: RhEmployeeEvaluation[];
   email?: string;
   telefone?: string;
   ativo: boolean;
@@ -33,6 +55,11 @@ export interface RhFreelancerContractRecord {
   tenantId: number;
   freelancerId: number;
   nome: string;
+  cpf?: string;
+  chavePix?: string;
+  statusConta?: ShadowAccountStatus;
+  workerId?: string;
+  reivindicadoEm?: string;
   unidadeId: number;
   dataDiaria: string;
   valorDiariaCentavos: number;
@@ -51,6 +78,43 @@ export interface RhAttendanceRecord {
   registradoEm: string;
 }
 
+export interface RhJobPostingRecord {
+  vagaId: string;
+  tenantId: number;
+  companyName: string;
+  unidadeId: number;
+  titulo: string;
+  descricao: string;
+  area: string;
+  regiao: string;
+  contractType: WorkerContractType;
+  cargo: string;
+  valorCentavos: number;
+  periodoReferencia: string;
+  allowedModulesSugeridos: AdaptiveModuleId[];
+  ativa: boolean;
+  arquivadoLegal: boolean;
+  publicadaEm: string;
+}
+
+export interface RhCandidateApplicationRecord {
+  candidaturaId: string;
+  vagaId: string;
+  tenantId: number;
+  workerId: string;
+  workerNome: string;
+  workerEmail?: string;
+  workerTelefone?: string;
+  areaPrincipal?: string;
+  habilidades: string[];
+  certificadosCount: number;
+  selosVerificadosCount: number;
+  mensagem?: string;
+  status: 'pendente' | 'aprovada' | 'recusada';
+  enviadaEm: string;
+  decididaEm?: string;
+}
+
 export interface RhOutboxRecord {
   id: string;
   event: any;
@@ -66,6 +130,8 @@ interface RhDbSchema {
   colaboradores: RhEmployeeRecord[];
   freelancersContratos: RhFreelancerContractRecord[];
   registrosPonto: RhAttendanceRecord[];
+  vagasPublicadas: RhJobPostingRecord[];
+  candidaturasRecebidas: RhCandidateApplicationRecord[];
   escalaEventosRecebidos: Array<{ eventId: string; tenantId: number; colaboradorId: number; dataReferencia: string; tipo: string }>;
   processedEventIds: string[];
   processedOpUuids: string[];
@@ -94,6 +160,8 @@ export class RhDatabase {
         colaboradores: [],
         freelancersContratos: [],
         registrosPonto: [],
+        vagasPublicadas: [],
+        candidaturasRecebidas: [],
         escalaEventosRecebidos: [],
         processedEventIds: [],
         processedOpUuids: [],
@@ -107,6 +175,8 @@ export class RhDatabase {
         colaboradores: Array.isArray(parsed.colaboradores) ? parsed.colaboradores : [],
         freelancersContratos: Array.isArray(parsed.freelancersContratos) ? parsed.freelancersContratos : [],
         registrosPonto: Array.isArray(parsed.registrosPonto) ? parsed.registrosPonto : [],
+        vagasPublicadas: Array.isArray(parsed.vagasPublicadas) ? parsed.vagasPublicadas : [],
+        candidaturasRecebidas: Array.isArray(parsed.candidaturasRecebidas) ? parsed.candidaturasRecebidas : [],
         escalaEventosRecebidos: Array.isArray(parsed.escalaEventosRecebidos) ? parsed.escalaEventosRecebidos : [],
         processedEventIds: Array.isArray(parsed.processedEventIds) ? parsed.processedEventIds : [],
         processedOpUuids: Array.isArray(parsed.processedOpUuids) ? parsed.processedOpUuids : [],
@@ -118,6 +188,8 @@ export class RhDatabase {
         colaboradores: [],
         freelancersContratos: [],
         registrosPonto: [],
+        vagasPublicadas: [],
+        candidaturasRecebidas: [],
         escalaEventosRecebidos: [],
         processedEventIds: [],
         processedOpUuids: [],
@@ -274,6 +346,143 @@ export class RhDatabase {
     this.state.escalaEventosRecebidos.unshift({ eventId, ...item });
     this.persist();
     return true;
+  }
+
+  // --- Vagas, Candidaturas & Shadow Workers ---
+  listJobs(tenantId: number): RhJobPostingRecord[] {
+    return this.state.vagasPublicadas.filter((v) => v.tenantId === tenantId && !v.arquivadoLegal);
+  }
+
+  getJobById(tenantId: number, vagaId: string): RhJobPostingRecord | undefined {
+    return this.state.vagasPublicadas.find(
+      (v) => v.tenantId === tenantId && v.vagaId === vagaId && !v.arquivadoLegal
+    );
+  }
+
+  commitJobWithOutbox(job: RhJobPostingRecord, events: any[]): RhJobPostingRecord {
+    const idx = this.state.vagasPublicadas.findIndex(
+      (v) => v.tenantId === job.tenantId && v.vagaId === job.vagaId
+    );
+    if (idx >= 0) this.state.vagasPublicadas[idx] = job;
+    else this.state.vagasPublicadas.unshift(job);
+    this.enqueueOutbox(events);
+    this.persist();
+    return job;
+  }
+
+  recordCandidateApplicationIdempotent(
+    eventId: string,
+    app: RhCandidateApplicationRecord
+  ): boolean {
+    if (this.state.processedEventIds.includes(eventId)) return false;
+    this.state.processedEventIds.push(eventId);
+    const exists = this.state.candidaturasRecebidas.some(
+      (c) => c.candidaturaId === app.candidaturaId
+    );
+    if (!exists) {
+      this.state.candidaturasRecebidas.unshift(app);
+    }
+    this.persist();
+    return true;
+  }
+
+  listCandidateApplications(tenantId: number, vagaId?: string): RhCandidateApplicationRecord[] {
+    return this.state.candidaturasRecebidas.filter(
+      (c) => c.tenantId === tenantId && (!vagaId || c.vagaId === vagaId)
+    );
+  }
+
+  getCandidateApplicationById(
+    tenantId: number,
+    candidaturaId: string
+  ): RhCandidateApplicationRecord | undefined {
+    return this.state.candidaturasRecebidas.find(
+      (c) => c.tenantId === tenantId && c.candidaturaId === candidaturaId
+    );
+  }
+
+  approveApplicationWithOutbox(
+    tenantId: number,
+    candidaturaId: string,
+    events: any[]
+  ): RhCandidateApplicationRecord | null {
+    const idx = this.state.candidaturasRecebidas.findIndex(
+      (c) => c.tenantId === tenantId && c.candidaturaId === candidaturaId
+    );
+    if (idx < 0) return null;
+    this.state.candidaturasRecebidas[idx] = {
+      ...this.state.candidaturasRecebidas[idx],
+      status: 'aprovada',
+      decididaEm: new Date().toISOString()
+    };
+    this.enqueueOutbox(events);
+    this.persist();
+    return this.state.candidaturasRecebidas[idx];
+  }
+
+  rateEmployee(
+    tenantId: number,
+    employeeId: number,
+    evaluation: RhEmployeeEvaluation
+  ): RhEmployeeRecord | null {
+    const idx = this.state.colaboradores.findIndex(
+      (c) => c.tenantId === tenantId && c.id === employeeId && !c.arquivadoLegal
+    );
+    if (idx < 0) return null;
+    const current = this.state.colaboradores[idx];
+    const avaliacoes = Array.isArray(current.avaliacoes) ? [...current.avaliacoes] : [];
+    avaliacoes.unshift(evaluation);
+    this.state.colaboradores[idx] = {
+      ...current,
+      avaliacoes,
+      atualizadoEm: new Date().toISOString()
+    };
+    this.persist();
+    return this.state.colaboradores[idx];
+  }
+
+  reconcileShadowWorkersByCpfWithOutbox(
+    inboundEventId: string,
+    cpfDigits: string,
+    workerId: string,
+    reivindicadoEm: string,
+    outboxFactory: (summary: string[]) => any[]
+  ): { alreadyProcessed: boolean; reconciledCount: number } {
+    if (this.state.processedEventIds.includes(inboundEventId)) {
+      return { alreadyProcessed: true, reconciledCount: 0 };
+    }
+    this.state.processedEventIds.push(inboundEventId);
+
+    const summary: string[] = [];
+    for (const emp of this.state.colaboradores) {
+      if (emp.cpf === cpfDigits && emp.statusConta === 'SHADOW_NAO_REGISTRADO') {
+        emp.statusConta = 'VINCULO_ATIVO';
+        emp.workerId = workerId;
+        emp.reivindicadoEm = reivindicadoEm;
+        emp.atualizadoEm = reivindicadoEm;
+        const evalCount = Array.isArray(emp.avaliacoes) ? emp.avaliacoes.length : 0;
+        summary.push(
+          `Cadastro RH (${emp.cargo} na empresa #${emp.tenantId}${evalCount > 0 ? `, ${evalCount} avaliacoes` : ''})`
+        );
+      }
+    }
+
+    for (const frl of this.state.freelancersContratos) {
+      if (frl.cpf === cpfDigits && frl.statusConta === 'SHADOW_NAO_REGISTRADO') {
+        frl.statusConta = 'VINCULO_ATIVO';
+        frl.workerId = workerId;
+        frl.reivindicadoEm = reivindicadoEm;
+        summary.push(
+          `Diaria freelancer (${frl.dataDiaria}, R$ ${(frl.valorDiariaCentavos / 100).toFixed(2)})`
+        );
+      }
+    }
+
+    if (summary.length > 0) {
+      this.enqueueOutbox(outboxFactory(summary));
+    }
+    this.persist();
+    return { alreadyProcessed: false, reconciledCount: summary.length };
   }
 
   private enqueueOutbox(events: any[]): void {

@@ -6,6 +6,7 @@ import type {
 } from '../../../packages/shared-events/src/index.ts';
 import {
   EscalaDatabase,
+  normalizeEscalaCpfDigits,
   type EscalaCoverageAlertRecord,
   type EscalaFixedScheduleRecord,
   type EscalaMovementRecord
@@ -69,6 +70,21 @@ export interface SaveEscalaMovementsInput {
   correlationId?: string;
 }
 
+export interface ScheduleShadowWorkerInput {
+  opUuid?: string;
+  tenantId: number;
+  unidadeId?: number;
+  setorId?: number;
+  nome: string;
+  cpf: string;
+  telefone?: string;
+  chavePix?: string;
+  dataReferencia?: string;
+  tipo?: string;
+  motivo?: string;
+  correlationId?: string;
+}
+
 /**
  * Servico autonomo de Escalas, Turnos & Cobertura Operacional (escala-service).
  *
@@ -115,7 +131,15 @@ export class EscalaService {
       }
     );
 
-    this.unsubscribers.push(unsubUser, unsubFreelancer, unsubReservation);
+    const unsubDocClaimed = await this.broker.subscribe(
+      'DocumentoReivindicadoNaRede',
+      'escala-service.documento-reivindicado',
+      async (event) => {
+        await this.handleDocumentClaimed(event);
+      }
+    );
+
+    this.unsubscribers.push(unsubUser, unsubFreelancer, unsubReservation, unsubDocClaimed);
 
     await this.flushOutbox();
     this.outboxTimer = setInterval(() => {
@@ -519,6 +543,119 @@ export class EscalaService {
 
     const committed = this.db.commitCoverageAlertWithOutbox(event.eventId, alert, events);
     if (committed && events.length > 0) {
+      await this.flushOutbox();
+    }
+  }
+
+  /**
+   * Cadastro previo e escalacao de trabalhador sem conta no Urutau (Shadow Profile por CPF).
+   */
+  async scheduleShadowWorker(input: ScheduleShadowWorkerInput): Promise<{
+    movement: EscalaMovementRecord;
+    idempotentReplay: boolean;
+  }> {
+    const nome = String(input.nome || '').trim();
+    const cpfDigits = normalizeEscalaCpfDigits(input.cpf);
+    if (!nome || cpfDigits.length !== 11) {
+      throw new Error('Nome e CPF valido (11 digitos) sao obrigatorios para escalar trabalhador previo.');
+    }
+
+    const opUuid = String(input.opUuid || `shw_esc_${crypto.randomUUID()}`).trim();
+    const existing = this.db.findMovementsByOpUuid(input.tenantId, opUuid);
+    if (existing.length > 0) {
+      return { movement: existing[0], idempotentReplay: true };
+    }
+
+    const now = new Date().toISOString();
+    const deterministicShadowId = Number(cpfDigits.slice(-6)) + 900000;
+    const tipo = normalizeMovementType(input.tipo || 'reforco');
+    const dataReferencia = String(input.dataReferencia || getTodayISO()).slice(0, 10);
+    const unidadeId = Math.max(1, Math.trunc(Number(input.unidadeId || 1)));
+    const setorId = Math.max(0, Math.trunc(Number(input.setorId || 0)));
+    const motivo = String(input.motivo || `Turno previo agendado para ${nome}`).trim();
+    const correlationId: string = input.correlationId || crypto.randomUUID();
+
+    const record: EscalaMovementRecord = {
+      id: `mov_shw_${crypto.randomUUID()}`,
+      opUuid,
+      tenantId: input.tenantId,
+      colaboradorId: deterministicShadowId,
+      nomeColaborador: nome,
+      cpf: cpfDigits,
+      telefone: input.telefone ? String(input.telefone).trim() : undefined,
+      chavePix: input.chavePix ? String(input.chavePix).trim() : undefined,
+      statusConta: 'SHADOW_NAO_REGISTRADO',
+      unidadeId,
+      setorId,
+      dataReferencia,
+      tipo,
+      motivo,
+      arquivadoLegal: false,
+      criadoEm: now
+    };
+
+    const event: DomainEvent<'escala.movimento.registrado'> = {
+      eventId: crypto.randomUUID(),
+      eventType: 'escala.movimento.registrado',
+      schemaVersion: 1,
+      occurredAt: now,
+      tenantId: input.tenantId,
+      correlationId,
+      producer: 'escala-service',
+      payload: {
+        movimentoId: record.id,
+        opUuid: record.opUuid,
+        colaboradorId: record.colaboradorId,
+        unidadeId: record.unidadeId,
+        setorId: record.setorId,
+        dataReferencia: record.dataReferencia,
+        tipo: record.tipo,
+        motivo: record.motivo
+      }
+    };
+
+    const saved = this.db.commitMovementsWithOutbox([record], [event], { opUuid });
+    await this.flushOutbox();
+    return { movement: saved[0], idempotentReplay: false };
+  }
+
+  async handleDocumentClaimed(event: DomainEvent<'DocumentoReivindicadoNaRede'>): Promise<void> {
+    if (event.payload.tipo !== 'CPF') return;
+    const cpfDigits = normalizeEscalaCpfDigits(event.payload.documento);
+    if (cpfDigits.length !== 11) return;
+
+    const now = new Date().toISOString();
+    const { alreadyProcessed, reconciledCount } = this.db.reconcileShadowMovementsByCpfWithOutbox(
+      event.eventId,
+      cpfDigits,
+      event.payload.entityId,
+      event.payload.reivindicadoEm || now,
+      (reconciled) => {
+        const syncEvent: DomainEvent<'HistoricoRetroativoSincronizado'> = {
+          eventId: crypto.randomUUID(),
+          eventType: 'HistoricoRetroativoSincronizado',
+          schemaVersion: 1,
+          occurredAt: now,
+          tenantId: event.tenantId,
+          correlationId: event.correlationId,
+          producer: 'escala-service',
+          payload: {
+            origemServico: 'escala-service',
+            tipo: 'CPF',
+            documento: cpfDigits,
+            entityId: event.payload.entityId,
+            registrosReconciliados: reconciled.length,
+            resumoItens: reconciled.map(
+              (m) => `Turno ${m.tipo} em ${m.dataReferencia} (Empresa #${m.tenantId}): ${m.motivo}`
+            ),
+            sincronizadoEm: now
+          }
+        };
+        return [syncEvent];
+      }
+    );
+
+    if (!alreadyProcessed && reconciledCount > 0) {
       await this.flushOutbox();
     }
   }

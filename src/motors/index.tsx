@@ -9,9 +9,12 @@ import {
 } from '../shared/motorRuntime';
 import { selectIsolatedEscalaData } from './escala';
 import { selectIsolatedReservasData } from './reservas';
+import { selectIsolatedAgendamentoData } from './agendamento';
 import { selectIsolatedCaixaData } from './caixa';
 import { selectIsolatedPdvData } from './pdv';
 import { selectIsolatedRhCargosData } from './rh-cargos';
+import { selectIsolatedTalentosData } from './talentos';
+import { selectIsolatedParceirosData } from './parceiros';
 import { selectIsolatedGovernancaData } from './governanca';
 
 export {
@@ -21,9 +24,12 @@ export {
   safeMotorCallSync,
   selectIsolatedEscalaData,
   selectIsolatedReservasData,
+  selectIsolatedAgendamentoData,
   selectIsolatedCaixaData,
   selectIsolatedPdvData,
   selectIsolatedRhCargosData,
+  selectIsolatedTalentosData,
+  selectIsolatedParceirosData,
   selectIsolatedGovernancaData
 };
 
@@ -124,6 +130,14 @@ export function resolveMotorNameForTab(tabId: string): UrutauMotorName {
       return 'escala';
     case 'reservas':
       return 'reservas';
+    case 'agendamento':
+      return 'agendamento';
+    case 'fiscal':
+      return 'fiscal';
+    case 'talentos':
+      return 'talentos';
+    case 'parceiros':
+      return 'parceiros';
     case 'caixa':
     case 'rateio':
     case 'estoque':

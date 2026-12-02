@@ -158,6 +158,156 @@ export function createGovernancaApp(service: GovernancaService) {
     }
   });
 
+  // ---- Perfis de Negocio e Modulos Adaptativos (Feature Flags Livres) ----
+  app.get('/governanca/perfil-negocio', (req, res) => {
+    const tenantId = Number(req.headers['x-tenant-id'] || req.query.empresa_id || req.query.tenantId || 0);
+    if (!Number.isInteger(tenantId) || tenantId <= 0) {
+      return res.status(400).json({ erro: 'tenantId obrigatorio.' });
+    }
+    return res.json({ ok: true, profile: service.getBusinessProfile(tenantId) });
+  });
+
+  app.post('/governanca/perfil-negocio', async (req, res) => {
+    try {
+      const tenantId = Number(req.headers['x-tenant-id'] || req.body?.tenantId || req.body?.empresa_id || 0);
+      if (!Number.isInteger(tenantId) || tenantId <= 0) {
+        return res.status(400).json({ erro: 'tenantId obrigatorio.' });
+      }
+      const body = req.body || {};
+      const profile = await service.saveBusinessProfile({
+        tenantId,
+        businessSegment: body.businessSegment,
+        enabledModules: body.enabledModules,
+        aplicarPadraoDoSegmento: Boolean(body.aplicarPadraoDoSegmento),
+        atualizadoPorUsuarioId: Number(req.headers['x-user-id'] || body.atualizadoPorUsuarioId || 1),
+        correlationId: req.headers['x-correlation-id'] ? String(req.headers['x-correlation-id']) : undefined
+      });
+      return res.status(200).json({ ok: true, profile });
+    } catch (err: unknown) {
+      return res.status(400).json({ erro: err instanceof Error ? err.message : 'Erro ao salvar perfil de negocio.' });
+    }
+  });
+
+  app.patch('/governanca/perfil-negocio/modulos', async (req, res) => {
+    try {
+      const tenantId = Number(req.headers['x-tenant-id'] || req.body?.tenantId || 0);
+      if (!Number.isInteger(tenantId) || tenantId <= 0) {
+        return res.status(400).json({ erro: 'tenantId obrigatorio.' });
+      }
+      const profile = await service.toggleAdaptiveModule({
+        tenantId,
+        moduleId: req.body?.moduleId,
+        enabled: Boolean(req.body?.enabled),
+        atualizadoPorUsuarioId: Number(req.headers['x-user-id'] || req.body?.atualizadoPorUsuarioId || 1)
+      });
+      return res.json({ ok: true, profile });
+    } catch (err: unknown) {
+      return res.status(400).json({ erro: err instanceof Error ? err.message : 'Erro ao alternar modulo.' });
+    }
+  });
+
+  // ---- Configuracao Fiscal BYOK (Testar e Salvar Conexao) ----
+  app.get('/governanca/configuracao-fiscal', (req, res) => {
+    const tenantId = Number(req.headers['x-tenant-id'] || req.query.empresa_id || req.query.tenantId || 0);
+    if (!Number.isInteger(tenantId) || tenantId <= 0) {
+      return res.status(400).json({ erro: 'tenantId obrigatorio.' });
+    }
+    return res.json({ ok: true, fiscalConfig: service.getPublicFiscalConfig(tenantId) });
+  });
+
+  app.post('/governanca/configuracao-fiscal', async (req, res) => {
+    try {
+      const tenantId = Number(req.headers['x-tenant-id'] || req.body?.tenantId || req.body?.empresa_id || 0);
+      if (!Number.isInteger(tenantId) || tenantId <= 0) {
+        return res.status(400).json({ erro: 'tenantId obrigatorio.' });
+      }
+      const body = req.body || {};
+      const result = await service.saveFiscalConfig({
+        tenantId,
+        provider: body.provider,
+        apiKey: body.apiKey,
+        environment: body.environment,
+        tipoNota: body.tipoNota,
+        atualizadoPorUsuarioId: Number(req.headers['x-user-id'] || body.atualizadoPorUsuarioId || 1),
+        correlationId: req.headers['x-correlation-id'] ? String(req.headers['x-correlation-id']) : undefined
+      });
+      return res.status(200).json({ ok: true, ...result });
+    } catch (err: unknown) {
+      return res.status(400).json({ erro: err instanceof Error ? err.message : 'Erro ao salvar configuracao fiscal.' });
+    }
+  });
+
+  // ---- Identidade Global do Trabalhador & Multi-Vinculo (0, 1 ou N empresas) ----
+  app.post('/governanca/trabalhadores/registrar', async (req, res) => {
+    try {
+      const body = req.body || {};
+      const worker = await service.registerGlobalWorkerAccount({
+        workerId: body.workerId,
+        nome: String(body.nome || ''),
+        email: String(body.email || ''),
+        cpf: body.cpf,
+        telefone: body.telefone,
+        areaPrincipal: body.areaPrincipal,
+        correlationId: req.headers['x-correlation-id'] ? String(req.headers['x-correlation-id']) : undefined
+      });
+      return res.status(201).json({
+        ok: true,
+        worker,
+        contexts: service.getWorkerContexts(worker.workerId)
+      });
+    } catch (err: unknown) {
+      return res.status(400).json({ erro: err instanceof Error ? err.message : 'Erro ao cadastrar trabalhador.' });
+    }
+  });
+
+  app.post('/governanca/empresas/registrar', async (req, res) => {
+    try {
+      const body = req.body || {};
+      const company = await service.registerCompanyWithCnpj({
+        companyId: Number(body.companyId || body.empresa_id || req.headers['x-tenant-id'] || 0),
+        cnpj: String(body.cnpj || ''),
+        nomeFantasia: String(body.nomeFantasia || body.nome || ''),
+        businessSegment: body.businessSegment,
+        correlationId: req.headers['x-correlation-id'] ? String(req.headers['x-correlation-id']) : undefined
+      });
+      return res.status(201).json({ ok: true, empresa: company });
+    } catch (err: unknown) {
+      return res.status(400).json({ erro: err instanceof Error ? err.message : 'Erro ao registrar empresa.' });
+    }
+  });
+
+  app.get('/governanca/sincronizacoes-retroativas', (req, res) => {
+    const entityId = req.query.entityId ? String(req.query.entityId) : undefined;
+    return res.json({ ok: true, sincronizacoes: service.listRetroactiveSyncLogs(entityId) });
+  });
+
+  app.get('/governanca/trabalhadores/:workerId/contextos', (req, res) => {
+    try {
+      const contexts = service.getWorkerContexts(String(req.params.workerId || ''));
+      return res.json({ ok: true, ...contexts });
+    } catch (err: unknown) {
+      return res.status(404).json({ erro: err instanceof Error ? err.message : 'Trabalhador nao encontrado.' });
+    }
+  });
+
+  app.post('/governanca/trabalhadores/:workerId/vinculos', (req, res) => {
+    try {
+      const body = req.body || {};
+      const membership = service.upsertWorkerMembershipManual({
+        workerId: String(req.params.workerId || ''),
+        companyId: Number(body.companyId || body.empresa_id || 0),
+        companyName: String(body.companyName || ''),
+        contractType: body.contractType,
+        cargo: String(body.cargo || ''),
+        allowedModules: Array.isArray(body.allowedModules) ? body.allowedModules : [],
+        status: body.status
+      });
+      return res.status(201).json({ ok: true, membership });
+    } catch (err: unknown) {
+      return res.status(400).json({ erro: err instanceof Error ? err.message : 'Erro ao vincular trabalhador.' });
+    }
+  });
+
   return app;
 }
 

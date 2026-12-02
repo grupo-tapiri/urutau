@@ -10,6 +10,10 @@ export type TabId =
   | 'agenda'
   | 'pdv'
   | 'reservas'
+  | 'agendamento'
+  | 'fiscal'
+  | 'talentos'
+  | 'parceiros'
   | 'portais'
   | 'chat'
   | 'caixa'
@@ -175,7 +179,11 @@ export const DEFAULT_TAB_META: Record<TabId, TabMeta> = {
   agenda: { id: 'agenda', label: 'Agenda', categoriaId: 'operacao_escalas', descricaoCurta: 'Calendário e tarefas', iconName: 'Calendar', iconColor: '#22C55E' },
   pdv: { id: 'pdv', label: 'PDV & Comandas', categoriaId: 'salao_atendimento', descricaoCurta: 'Mesas, balcão e delivery', iconName: 'Utensils', iconColor: '#10B981' },
   reservas: { id: 'reservas', label: 'Reservas', categoriaId: 'operacao_escalas', descricaoCurta: 'Mapa de mesas e fila', iconName: 'Store', iconColor: '#EC4899' },
-  portais: { id: 'portais', label: 'Portais', categoriaId: 'operacao_escalas', descricaoCurta: 'Sistemas externos', iconName: 'Globe', iconColor: '#06B6D4' },
+  agendamento: { id: 'agendamento', label: 'Agendamento', categoriaId: 'operacao_escalas', descricaoCurta: 'Consultas, pacientes e serviços', iconName: 'Calendar', iconColor: '#10B981' },
+  fiscal: { id: 'fiscal', label: 'Fiscal (BYOK)', categoriaId: 'financeiro_caixa', descricaoCurta: 'Assistente NFC-e, NF-e e NFS-e sob demanda', iconName: 'FileSearch', iconColor: '#F59E0B' },
+  talentos: { id: 'talentos', label: 'Espaço Profissional', categoriaId: 'rh_selecao', descricaoCurta: 'Currículo, cursos, vagas e histórico verificado', iconName: 'Sparkles', iconColor: '#10B981' },
+  parceiros: { id: 'parceiros', label: 'Parceiros B2B', categoriaId: 'operacao_escalas', descricaoCurta: 'Rede de fornecedores e parceiros operacionais', iconName: 'Network', iconColor: '#06B6D4' },
+  portais: { id: 'portais', label: 'Portais & Módulos', categoriaId: 'operacao_escalas', descricaoCurta: 'Segmento do negócio, feature flags e portais', iconName: 'Globe', iconColor: '#06B6D4' },
   chat: { id: 'chat', label: 'WhatsApp', categoriaId: 'salao_atendimento', descricaoCurta: 'Atendimento WhatsApp', iconName: 'MessageSquare', iconColor: '#10B981' },
   caixa: { id: 'caixa', label: 'Caixa', categoriaId: 'financeiro_caixa', descricaoCurta: 'Entradas, saídas e rateio', iconName: 'Wallet', iconColor: '#22C55E' },
   estoque: { id: 'estoque', label: 'Estoque', categoriaId: 'financeiro_caixa', descricaoCurta: 'Insumos e reposição', iconName: 'Boxes', iconColor: '#F59E0B' },
@@ -221,19 +229,19 @@ export const DEFAULT_CATEGORIES: NavCategory[] = [
     id: 'operacao_escalas',
     titulo: 'Operação',
     corSimbolo: '#94A3B8',
-    abas: ['escalas', 'agenda', 'reservas', 'portais']
+    abas: ['escalas', 'agenda', 'reservas', 'agendamento', 'parceiros', 'portais']
   },
   {
     id: 'financeiro_caixa',
     titulo: 'Financeiro',
     corSimbolo: '#94A3B8',
-    abas: ['caixa', 'estoque', 'cmv']
+    abas: ['caixa', 'fiscal', 'estoque', 'cmv']
   },
   {
     id: 'rh_selecao',
     titulo: 'Gestão & Cadastros',
     corSimbolo: '#94A3B8',
-    abas: ['cadastros', 'rh', 'permissoes']
+    abas: ['cadastros', 'rh', 'talentos', 'permissoes']
   },
   {
     id: 'governanca_sistema',

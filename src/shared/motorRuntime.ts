@@ -1,9 +1,13 @@
 export type UrutauMotorName =
   | 'escala'
   | 'reservas'
+  | 'agendamento'
   | 'caixa'
+  | 'fiscal'
   | 'pdv'
   | 'rh-cargos'
+  | 'talentos'
+  | 'parceiros'
   | 'governanca'
   | string;
 
@@ -29,9 +33,13 @@ const motorRegistry = new Map<string, MotorHealthSnapshot>();
 const KNOWN_MOTORS: UrutauMotorName[] = [
   'escala',
   'reservas',
+  'agendamento',
   'caixa',
+  'fiscal',
   'pdv',
   'rh-cargos',
+  'talentos',
+  'parceiros',
   'governanca'
 ];
 

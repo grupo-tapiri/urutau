@@ -17,10 +17,19 @@ import {
   Trash2,
   Upload,
   Image as ImageIcon,
-  BookOpen
+  BookOpen,
+  SlidersHorizontal,
+  ReceiptText
 } from 'lucide-react';
 import { isSuperAdminUser } from './UrutauShared';
 import { DynamicBrandingUploadPanel } from './DynamicBrandingUploadPanel';
+import { EnvironmentPortalsHub } from './EnvironmentPortalsHub';
+import { FiscalOnboardingWizard } from './FiscalOnboardingWizard';
+import {
+  loadAdaptiveProfileForCompany,
+  saveAdaptiveProfileForCompany,
+  type AdaptiveTenantProfileState
+} from '../shared/adaptiveErpConfig';
 import { requestSensitiveChangeConfirm } from './SensitiveChangeConfirm';
 import {
   URUTAU_CONSTITUTION,
@@ -122,8 +131,20 @@ export function ZeroTrustGovernancePanel({ currentUser }: { currentUser?: any })
   const [certificate, setCertificate] = useState<BackupRestoreCertificate | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [activeSubSection, setActiveSubSection] = useState<
-    'constituicao' | 'perimetro_gps' | 'branding_global' | 'migrations_indices' | 'webhooks_limits' | 'backups_infra'
-  >('perimetro_gps');
+    | 'perfil_modulos'
+    | 'assistente_fiscal'
+    | 'constituicao'
+    | 'perimetro_gps'
+    | 'branding_global'
+    | 'migrations_indices'
+    | 'webhooks_limits'
+    | 'backups_infra'
+  >('perfil_modulos');
+  const [adaptiveProfile, setAdaptiveProfile] = useState<AdaptiveTenantProfileState>(() =>
+    loadAdaptiveProfileForCompany(
+      Number(currentUser?.empresa_id || currentUser?.empresas_ids?.[0] || 1)
+    )
+  );
   const [constitutionSearch, setConstitutionSearch] = useState<string>('');
   const [auditChainReport, setAuditChainReport] = useState<{
     valid: boolean;
@@ -853,6 +874,30 @@ export function ZeroTrustGovernancePanel({ currentUser }: { currentUser?: any })
           <div className="flex flex-wrap items-center gap-2 border-b border-slate-800/80 pb-3">
             <button
               type="button"
+              onClick={() => setActiveSubSection('perfil_modulos')}
+              className={`px-3 py-1.5 rounded text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                activeSubSection === 'perfil_modulos'
+                  ? 'bg-slate-800 text-white border border-slate-600'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[#10B981]" />
+              <span>Segmento & Módulos Adaptativos</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSubSection('assistente_fiscal')}
+              className={`px-3 py-1.5 rounded text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                activeSubSection === 'assistente_fiscal'
+                  ? 'bg-slate-800 text-white border border-slate-600'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <ReceiptText className="w-3.5 h-3.5 text-[#10B981]" />
+              <span>Assistente Fiscal (BYOK)</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveSubSection('constituicao')}
               className={`px-3 py-1.5 rounded text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                 activeSubSection === 'constituicao'
@@ -1412,6 +1457,36 @@ export function ZeroTrustGovernancePanel({ currentUser }: { currentUser?: any })
                 })}
               </div>
             </div>
+          )}
+
+          {activeSubSection === 'perfil_modulos' && (
+            <EnvironmentPortalsHub
+              profile={adaptiveProfile}
+              companyName={perimeterEmpresaNome}
+              onUpdateProfile={(next) => {
+                setAdaptiveProfile(next);
+                saveAdaptiveProfileForCompany(next);
+              }}
+              onOpenFiscalWizard={() => setActiveSubSection('assistente_fiscal')}
+            />
+          )}
+
+          {activeSubSection === 'assistente_fiscal' && (
+            <FiscalOnboardingWizard
+              companyId={exportTargetCompanyId}
+              companyName={perimeterEmpresaNome}
+              businessSegment={adaptiveProfile.businessSegment}
+              currentConfig={adaptiveProfile.fiscalConfig}
+              onConfigSaved={(nextFiscal) => {
+                const updated: AdaptiveTenantProfileState = {
+                  ...adaptiveProfile,
+                  fiscalConfig: nextFiscal,
+                  updatedAt: new Date().toISOString()
+                };
+                setAdaptiveProfile(updated);
+                saveAdaptiveProfileForCompany(updated);
+              }}
+            />
           )}
 
           {activeSubSection === 'branding_global' && isSuper && (

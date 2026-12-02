@@ -1,6 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ServiceName } from '../../../../packages/shared-events/src/index.ts';
+import type {
+  AdaptiveModuleId,
+  AdaptiveModulesMap,
+  BusinessSegment,
+  FiscalDocumentKind,
+  FiscalEnvironment,
+  FiscalProviderType,
+  ServiceName,
+  WorkerContractType
+} from '../../../../packages/shared-events/src/index.ts';
 
 export interface GovernancaAuditLogRecord {
   id: string;
@@ -56,6 +65,73 @@ export interface GovernancaBackupRecord {
   registradoEm: string;
 }
 
+export interface TenantBusinessProfileRecord {
+  tenantId: number;
+  businessSegment: BusinessSegment;
+  enabledModules: AdaptiveModulesMap;
+  atualizadoPorUsuarioId: number;
+  atualizadoEm: string;
+}
+
+export interface TenantFiscalConfigRecord {
+  tenantId: number;
+  provider: FiscalProviderType;
+  environment: FiscalEnvironment;
+  tipoNota: FiscalDocumentKind;
+  /** Chave API armazenada criptografada em repouso (AES-256-GCM) — nunca exposta em GET */
+  apiKeyEncrypted?: string;
+  apiKeyMasked?: string;
+  hasApiKey: boolean;
+  statusConexao: 'nao_configurado' | 'conectado' | 'dispensado';
+  atualizadoPorUsuarioId: number;
+  atualizadoEm: string;
+}
+
+export interface GlobalWorkerAccountRecord {
+  workerId: string;
+  nome: string;
+  email: string;
+  cpf?: string;
+  telefone?: string;
+  areaPrincipal?: string;
+  arquivadoLegal: boolean;
+  criadoEm: string;
+  atualizadoEm: string;
+}
+
+export interface WorkerMembershipRecord {
+  membershipId: string;
+  workerId: string;
+  companyId: number;
+  companyName: string;
+  contractType: WorkerContractType;
+  cargo: string;
+  allowedModules: AdaptiveModuleId[];
+  status: 'ativo' | 'suspenso' | 'encerrado';
+  vinculadoEm: string;
+  atualizadoEm: string;
+}
+
+export interface CompanyDirectoryRecord {
+  companyId: number;
+  cnpj: string;
+  nomeFantasia: string;
+  businessSegment: BusinessSegment;
+  criadoEm: string;
+  atualizadoEm: string;
+}
+
+export interface RetroactiveSyncAuditRecord {
+  id: string;
+  origemServico: ServiceName;
+  tipo: 'CPF' | 'CNPJ';
+  documento: string;
+  entityId: string;
+  registrosReconciliados: number;
+  resumoItens: string[];
+  sincronizadoEm: string;
+}
+
 export interface GovernancaOutboxRecord {
   id: string;
   event: any;
@@ -73,14 +149,19 @@ interface GovernancaDbSchema {
   solicitacoesAcesso: GovernancaAccessRequestRecord[];
   sessoesRevogadas: GovernancaRevokedSessionRecord[];
   backups: GovernancaBackupRecord[];
+  businessProfiles: TenantBusinessProfileRecord[];
+  fiscalConfigs: TenantFiscalConfigRecord[];
+  workerAccounts: GlobalWorkerAccountRecord[];
+  workerMemberships: WorkerMembershipRecord[];
+  registeredCompanies: CompanyDirectoryRecord[];
+  retroactiveSyncLogs: RetroactiveSyncAuditRecord[];
   processedEventIds: string[];
   outbox: GovernancaOutboxRecord[];
 }
 
 /**
- * Database-per-Service de Governanca, Auditoria Imutavel & Compliance (governanca-service).
- * 100% isolado: nenhum outro microsservico acessa este banco diretamente.
- * A trilha de auditoria e estritamente APPEND-ONLY (Art. 1o e Art. 20o).
+ * Database-per-Service de Governanca, Auditoria Imutavel, Perfis Adaptativos,
+ * Credenciais Fiscais BYOK e Identidade Global Multi-Vinculo (governanca-service).
  */
 export class GovernancaDatabase {
   private readonly dbFilePath: string;
@@ -92,17 +173,27 @@ export class GovernancaDatabase {
     this.state = this.load();
   }
 
+  private emptyState(): GovernancaDbSchema {
+    return {
+      auditLogs: [],
+      perimetros: [],
+      solicitacoesAcesso: [],
+      sessoesRevogadas: [],
+      backups: [],
+      businessProfiles: [],
+      fiscalConfigs: [],
+      workerAccounts: [],
+      workerMemberships: [],
+      registeredCompanies: [],
+      retroactiveSyncLogs: [],
+      processedEventIds: [],
+      outbox: []
+    };
+  }
+
   private load(): GovernancaDbSchema {
     if (!fs.existsSync(this.dbFilePath)) {
-      return {
-        auditLogs: [],
-        perimetros: [],
-        solicitacoesAcesso: [],
-        sessoesRevogadas: [],
-        backups: [],
-        processedEventIds: [],
-        outbox: []
-      };
+      return this.emptyState();
     }
     try {
       const parsed = JSON.parse(fs.readFileSync(this.dbFilePath, 'utf-8')) as Partial<GovernancaDbSchema>;
@@ -112,24 +203,22 @@ export class GovernancaDatabase {
         solicitacoesAcesso: Array.isArray(parsed.solicitacoesAcesso) ? parsed.solicitacoesAcesso : [],
         sessoesRevogadas: Array.isArray(parsed.sessoesRevogadas) ? parsed.sessoesRevogadas : [],
         backups: Array.isArray(parsed.backups) ? parsed.backups : [],
+        businessProfiles: Array.isArray(parsed.businessProfiles) ? parsed.businessProfiles : [],
+        fiscalConfigs: Array.isArray(parsed.fiscalConfigs) ? parsed.fiscalConfigs : [],
+        workerAccounts: Array.isArray(parsed.workerAccounts) ? parsed.workerAccounts : [],
+        workerMemberships: Array.isArray(parsed.workerMemberships) ? parsed.workerMemberships : [],
+        registeredCompanies: Array.isArray(parsed.registeredCompanies) ? parsed.registeredCompanies : [],
+        retroactiveSyncLogs: Array.isArray(parsed.retroactiveSyncLogs) ? parsed.retroactiveSyncLogs : [],
         processedEventIds: Array.isArray(parsed.processedEventIds) ? parsed.processedEventIds : [],
         outbox: Array.isArray(parsed.outbox) ? parsed.outbox : []
       };
     } catch {
-      return {
-        auditLogs: [],
-        perimetros: [],
-        solicitacoesAcesso: [],
-        sessoesRevogadas: [],
-        backups: [],
-        processedEventIds: [],
-        outbox: []
-      };
+      return this.emptyState();
     }
   }
 
   private persist(): void {
-    const tmpPath = `${this.dbFilePath}.tmp`;
+    const tmpPath = `${this.dbFilePath}.${process.pid}.${Date.now()}.tmp`;
     fs.writeFileSync(tmpPath, JSON.stringify(this.state, null, 2), 'utf-8');
     fs.renameSync(tmpPath, this.dbFilePath);
   }
@@ -153,9 +242,7 @@ export class GovernancaDatabase {
       return false;
     }
 
-    // Estritamente append-only: nunca altera nem remove registros anteriores
     this.state.auditLogs.push(record);
-
     if (inboundEventId) {
       this.state.processedEventIds.push(inboundEventId);
     }
@@ -251,6 +338,140 @@ export class GovernancaDatabase {
 
   listBackups(tenantId: number): GovernancaBackupRecord[] {
     return this.state.backups.filter((b) => b.tenantId === tenantId);
+  }
+
+  // ---- Perfis de Negocio & Modulos Adaptativos ----
+  getBusinessProfile(tenantId: number): TenantBusinessProfileRecord | undefined {
+    return this.state.businessProfiles.find((p) => p.tenantId === tenantId);
+  }
+
+  saveBusinessProfileWithOutbox(
+    profile: TenantBusinessProfileRecord,
+    events: any[]
+  ): TenantBusinessProfileRecord {
+    const idx = this.state.businessProfiles.findIndex((p) => p.tenantId === profile.tenantId);
+    if (idx >= 0) this.state.businessProfiles[idx] = profile;
+    else this.state.businessProfiles.push(profile);
+
+    this.enqueueOutbox(events);
+    this.persist();
+    return profile;
+  }
+
+  // ---- Configuracao Fiscal BYOK ----
+  getFiscalConfig(tenantId: number): TenantFiscalConfigRecord | undefined {
+    return this.state.fiscalConfigs.find((f) => f.tenantId === tenantId);
+  }
+
+  saveFiscalConfigWithOutbox(
+    config: TenantFiscalConfigRecord,
+    events: any[]
+  ): TenantFiscalConfigRecord {
+    const idx = this.state.fiscalConfigs.findIndex((f) => f.tenantId === config.tenantId);
+    if (idx >= 0) this.state.fiscalConfigs[idx] = config;
+    else this.state.fiscalConfigs.push(config);
+
+    this.enqueueOutbox(events);
+    this.persist();
+    return config;
+  }
+
+  // ---- Identidade Global & Multi-Vinculo (WorkerAccount + WorkerMembership) ----
+  getWorkerAccount(workerId: string): GlobalWorkerAccountRecord | undefined {
+    return this.state.workerAccounts.find(
+      (w) => w.workerId === workerId && !w.arquivadoLegal
+    );
+  }
+
+  findWorkerAccountByEmail(email: string): GlobalWorkerAccountRecord | undefined {
+    const normalized = String(email || '').trim().toLowerCase();
+    return this.state.workerAccounts.find(
+      (w) => w.email === normalized && !w.arquivadoLegal
+    );
+  }
+
+  listWorkerAccounts(): GlobalWorkerAccountRecord[] {
+    return this.state.workerAccounts.filter((w) => !w.arquivadoLegal);
+  }
+
+  saveWorkerAccount(account: GlobalWorkerAccountRecord, events: any[] = []): GlobalWorkerAccountRecord {
+    const idx = this.state.workerAccounts.findIndex((w) => w.workerId === account.workerId);
+    if (idx >= 0) this.state.workerAccounts[idx] = { ...this.state.workerAccounts[idx], ...account };
+    else this.state.workerAccounts.unshift(account);
+    if (events.length > 0) this.enqueueOutbox(events);
+    this.persist();
+    return account;
+  }
+
+  findCompanyByCnpj(cnpjDigits: string): CompanyDirectoryRecord | undefined {
+    return this.state.registeredCompanies.find((c) => c.cnpj === cnpjDigits);
+  }
+
+  listRegisteredCompanies(): CompanyDirectoryRecord[] {
+    return [...this.state.registeredCompanies];
+  }
+
+  saveCompanyWithOutbox(company: CompanyDirectoryRecord, events: any[] = []): CompanyDirectoryRecord {
+    const idx = this.state.registeredCompanies.findIndex(
+      (c) => c.companyId === company.companyId || c.cnpj === company.cnpj
+    );
+    if (idx >= 0) this.state.registeredCompanies[idx] = company;
+    else this.state.registeredCompanies.unshift(company);
+    if (events.length > 0) this.enqueueOutbox(events);
+    this.persist();
+    return company;
+  }
+
+  recordRetroactiveSyncIdempotent(
+    syncLog: RetroactiveSyncAuditRecord,
+    inboundEventId?: string
+  ): boolean {
+    if (inboundEventId && this.state.processedEventIds.includes(inboundEventId)) return false;
+    this.state.retroactiveSyncLogs.unshift(syncLog);
+    if (inboundEventId) this.state.processedEventIds.push(inboundEventId);
+    this.persist();
+    return true;
+  }
+
+  listRetroactiveSyncLogs(entityId?: string): RetroactiveSyncAuditRecord[] {
+    if (!entityId) return [...this.state.retroactiveSyncLogs];
+    return this.state.retroactiveSyncLogs.filter((s) => s.entityId === entityId);
+  }
+
+  listWorkerMemberships(workerId: string): WorkerMembershipRecord[] {
+    return this.state.workerMemberships.filter((m) => m.workerId === workerId);
+  }
+
+  listCompanyMemberships(companyId: number): WorkerMembershipRecord[] {
+    return this.state.workerMemberships.filter((m) => m.companyId === companyId);
+  }
+
+  upsertWorkerMembership(
+    membership: WorkerMembershipRecord,
+    inboundEventId?: string
+  ): boolean {
+    if (inboundEventId && this.state.processedEventIds.includes(inboundEventId)) {
+      return false;
+    }
+
+    const idx = this.state.workerMemberships.findIndex(
+      (m) => m.workerId === membership.workerId && m.companyId === membership.companyId
+    );
+    if (idx >= 0) {
+      this.state.workerMemberships[idx] = {
+        ...this.state.workerMemberships[idx],
+        ...membership
+      };
+    } else {
+      this.state.workerMemberships.unshift(membership);
+    }
+
+    if (inboundEventId) {
+      this.state.processedEventIds.push(inboundEventId);
+    }
+
+    this.persist();
+    return true;
   }
 
   private enqueueOutbox(events: any[]): void {

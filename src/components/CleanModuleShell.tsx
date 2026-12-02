@@ -511,6 +511,58 @@ export const MODULE_CLEAN_GUIDES: Record<TabId, ModuleCleanGuide> = {
     subTabs: [
       { id: 'stage_1', slug: 'mapa-links', label: '1. Módulos', shortDesc: 'Menus do sistema' }
     ]
+  },
+  agendamento: {
+    title: 'Agendamento de Consultas e Serviços',
+    subtitle: 'Agenda de pacientes, clientes e horários por profissional',
+    whatItDoes: 'Gerencia consultas, procedimentos e atendimentos com hora marcada de forma independente do salão de mesas.',
+    steps: [
+      'Cadastre um novo agendamento informando cliente, profissional, procedimento e horário.',
+      'Conclua atendimentos para liberar o lançamento financeiro ou fiscal sob demanda.'
+    ],
+    mode: 'dom_stages',
+    subTabs: [
+      { id: 'stage_1', slug: 'agenda-consultas', label: '1. Agenda de Atendimentos', shortDesc: 'Horários, pacientes e profissionais' }
+    ]
+  },
+  fiscal: {
+    title: 'Emissão Fiscal Sob Demanda e BYOK',
+    subtitle: 'NFC-e, NF-e e NFS-e em nuvem com provedor conectado pela empresa',
+    whatItDoes: 'Configura a API fiscal escolhida pela empresa (Focus NFe, PlugNotas ou eNotas) e emite notas avulsas ou em lote.',
+    steps: [
+      'Conecte sua chave fiscal no Assistente Guiado (BYOK).',
+      'Dispare emissões avulsas ou em lote quando desejar e acompanhe contingências.'
+    ],
+    mode: 'dom_stages',
+    subTabs: [
+      { id: 'stage_1', slug: 'emissao-fiscal', label: '1. Central Fiscal', shortDesc: 'Onboarding BYOK, notas e contingência' }
+    ]
+  },
+  parceiros: {
+    title: 'Rede B2B — Fornecedores e Parceiros',
+    subtitle: 'Vínculos entre empresas por CNPJ com reivindicação retroativa',
+    whatItDoes: 'Registra fornecedores e parceiros operacionais mesmo antes de terem conta no Urutau e sincroniza o histórico quando entram na rede.',
+    steps: [
+      'Cadastre um fornecedor ou parceiro operacional pelo CNPJ e registre entregas ou fornecimentos.',
+      'Acompanhe a linha do tempo verificada e a visibilidade mútua quando a parceria ficar ativa.'
+    ],
+    mode: 'dom_stages',
+    subTabs: [
+      { id: 'stage_1', slug: 'rede-b2b', label: '1. Parceiros e Fornecedores', shortDesc: 'Vínculos B2B e histórico compartilhado' }
+    ]
+  },
+  talentos: {
+    title: 'Meu Espaço Profissional',
+    subtitle: 'Currículo digital, cursos gratuitos com certificado, vagas e orientações',
+    whatItDoes: 'Portal pessoal do trabalhador independente com histórico verificado em múltiplas empresas e candidatura em 1 clique.',
+    steps: [
+      'Mantenha seu currículo atualizado e conclua cursos rápidos para somar certificados automáticos.',
+      'Candidate-se a vagas ou diárias e acompanhe seus vínculos verificados.'
+    ],
+    mode: 'dom_stages',
+    subTabs: [
+      { id: 'stage_1', slug: 'espaco-profissional', label: '1. Portal do Trabalhador', shortDesc: 'Currículo, cursos, vagas e orientações' }
+    ]
   }
 };
 
