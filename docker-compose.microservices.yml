@@ -180,6 +180,35 @@ services:
           cpus: "0.50"
           memory: 256M
 
+  fiscal-service:
+    build:
+      context: .
+      dockerfile: services/fiscal-service/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      FISCAL_PORT: 4008
+      FISCAL_DB_PATH: /app/data/fiscal-service.db.json
+      EVENT_BROKER_DIR: /app/data/event-broker
+      FISCAL_PROVIDER: ${FISCAL_PROVIDER:-focus_nfe}
+      FISCAL_PROVIDER_MODE: ${FISCAL_PROVIDER_MODE:-simulado}
+      FISCAL_API_BASE_URL: ${FISCAL_API_BASE_URL:-}
+      FISCAL_FOCUS_NFE_TOKEN: ${FISCAL_FOCUS_NFE_TOKEN:-}
+      FISCAL_PLUGNOTAS_TOKEN: ${FISCAL_PLUGNOTAS_TOKEN:-}
+      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:-troque_esta_senha_segura}@rabbitmq:5672
+    volumes:
+      - fiscal_data:/app/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+
 volumes:
   pdv_data:
   estoque_data:
@@ -188,3 +217,4 @@ volumes:
   reservas_data:
   rh_data:
   governanca_data:
+  fiscal_data:
