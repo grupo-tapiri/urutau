@@ -30,6 +30,8 @@ export type ServiceName =
   | 'organization-service'
   | 'pdv-service'
   | 'estoque-service'
+  | 'caixa-service'
+  | 'escala-service'
   | 'financeiro-service'
   | 'rh-escalas-service'
   | 'reservas-service'
@@ -132,7 +134,7 @@ export interface InventoryStockReplenishedPayload {
 }
 
 // ============================================================================
-// 5. CAIXA & FINANCEIRO (financeiro-service)
+// 5. CAIXA & FECHAMENTO DIARIO (caixa-service / financeiro-service)
 // ============================================================================
 export interface FinanceCashflowRecordedPayload {
   lancamentoId: string;
@@ -152,8 +154,58 @@ export interface FinanceDailyClosingCompletedPayload {
   saldoLiquidoCentavos: number;
 }
 
+export interface CaixaEntryRecordedPayload {
+  lancamentoId: string;
+  opUuid: string;
+  unidadeId: number;
+  dataReferencia: string;
+  tipo: 'Entrada' | 'Saída';
+  categoria: string;
+  descricao: string;
+  valorCentavos: number;
+  formaPagamento: string;
+  usuarioId: number;
+  responsavel: string;
+  origemEventoId?: string;
+  origemComandaId?: string;
+}
+
+export interface CaixaClosingCategoryUpdatedPayload {
+  categoriaId: string;
+  unidadeId: number;
+  nome: string;
+  tipo: 'Entrada' | 'Saída';
+  acao: 'criada' | 'atualizada' | 'arquivada';
+}
+
+export interface CaixaDailyClosingCompletedPayload {
+  fechamentoId: string;
+  opUuid: string;
+  unidadeId: number;
+  dataReferencia: string;
+  turno: string;
+  operadorId: number;
+  operadorNome: string;
+  totalEntradasCentavos: number;
+  totalSaidasCentavos: number;
+  saldoLiquidoCentavos: number;
+  totalSistemaCentavos: number;
+  totalManualCentavos: number;
+  qtdLancamentosGerados: number;
+}
+
+export interface CaixaTipPoolClosedPayload {
+  rateioId: string;
+  opUuid: string;
+  unidadeId: number;
+  dataReferencia: string;
+  faturamentoBrutoCentavos: number;
+  percentualPool: number;
+  valorPoolCentavos: number;
+}
+
 // ============================================================================
-// 6. RH, ESCALAS, PONTO & FREELANCERS (rh-escalas-service)
+// 6. ESCALAS, TURNOS & RH (escala-service / rh-escalas-service)
 // ============================================================================
 export interface WorkforceScheduleUpdatedPayload {
   colaboradorId: number;
@@ -168,6 +220,49 @@ export interface WorkforceFreelancerHiredPayload {
   unidadeId: number;
   dataDiaria: string;
   valorDiariaCentavos: number;
+}
+
+export type EscalaMovementType =
+  | 'reforco'
+  | 'excecao'
+  | 'folga'
+  | 'transferencia_temporaria'
+  | 'troca_turno';
+
+export interface EscalaMovementRecordedPayload {
+  movimentoId: string;
+  opUuid: string;
+  colaboradorId: number;
+  unidadeId: number;
+  setorId: number;
+  dataReferencia: string;
+  tipo: EscalaMovementType;
+  motivo: string;
+  origemEventoId?: string;
+}
+
+export interface EscalaMovementArchivedPayload {
+  movimentoId: string;
+  colaboradorId: number;
+  unidadeId: number;
+  dataReferencia: string;
+  motivoArquivamento: string;
+}
+
+export interface EscalaFixedScheduleUpdatedPayload {
+  colaboradorId: number;
+  unidadeId: number;
+  diasSemana: number[];
+  atualizadoPorUsuarioId: number;
+}
+
+export interface EscalaShiftCoverageAlertPayload {
+  unidadeId: number;
+  dataReferencia: string;
+  origemReservaId?: string;
+  pessoasPrevistas: number;
+  colaboradoresEscalados: number;
+  nivelAlerta: 'atencao' | 'critico';
 }
 
 // ============================================================================
@@ -228,8 +323,16 @@ export interface DomainEventMap {
   'inventory.stock.replenished': InventoryStockReplenishedPayload;
   'finance.cashflow.recorded': FinanceCashflowRecordedPayload;
   'finance.daily_closing.completed': FinanceDailyClosingCompletedPayload;
+  'caixa.lancamento.registrado': CaixaEntryRecordedPayload;
+  'caixa.categoria_fechamento.atualizada': CaixaClosingCategoryUpdatedPayload;
+  'caixa.fechamento_diario.concluido': CaixaDailyClosingCompletedPayload;
+  'caixa.rateio.fechado': CaixaTipPoolClosedPayload;
   'workforce.schedule.updated': WorkforceScheduleUpdatedPayload;
   'workforce.freelancer.hired': WorkforceFreelancerHiredPayload;
+  'escala.movimento.registrado': EscalaMovementRecordedPayload;
+  'escala.movimento.arquivado': EscalaMovementArchivedPayload;
+  'escala.fixa.atualizada': EscalaFixedScheduleUpdatedPayload;
+  'escala.turno.alerta_cobertura': EscalaShiftCoverageAlertPayload;
   'reservations.booking.confirmed': ReservationsBookingConfirmedPayload;
   'messaging.whatsapp.dispatch_requested': MessagingWhatsappDispatchRequestedPayload;
   'messaging.whatsapp.delivered': MessagingWhatsappDeliveredPayload;

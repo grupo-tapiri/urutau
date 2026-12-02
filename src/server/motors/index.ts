@@ -6,10 +6,9 @@ import {
   resolveDatabaseUrl,
   resolveProdDatabaseUrl
 } from '../db/postgresEngine.ts';
-import { getMotorHealthRegistry, safeMotorCall } from './motorRuntime.ts';
-import { createEscalaMotorRouter } from './escala/index.ts';
+import { createIsolatedMotorRouter, getMotorHealthRegistry, safeMotorCall, wrapMotorHandler } from './motorRuntime.ts';
+import { forwardToMicroservice } from '../gateway/microservicesGateway.ts';
 import { createReservasMotorRouter } from './reservas/index.ts';
-import { createCaixaMotorRouter } from './caixa/index.ts';
 import { createPdvMotorRouter } from './pdv/index.ts';
 import { createRhCargosMotorRouter } from './rh-cargos/index.ts';
 import { createGovernancaMotorRouter } from './governanca/index.ts';
@@ -20,15 +19,51 @@ export interface UrutauMotorHostBridge {
   reloadJsonDbFromDisk?: () => void;
 }
 
+function createExtractedMicroserviceMotorProxy(
+  motorName: 'caixa' | 'escala',
+  statusEndpoint: string
+) {
+  return createIsolatedMotorRouter(motorName, (router) => {
+    router.get(
+      '/status',
+      wrapMotorHandler(motorName, async (req: Request, res: Response) => {
+        const empresaId = Number(req.headers['x-tenant-id'] || req.query.empresa_id || 1);
+        const unidadeId = req.query.unidade_id ? Number(req.query.unidade_id) : undefined;
+        const forwarded = await forwardToMicroservice({
+          service: motorName,
+          method: 'GET',
+          endpointPath: statusEndpoint,
+          tenantId: empresaId > 0 ? empresaId : 1,
+          query: { empresa_id: empresaId > 0 ? empresaId : 1, unidade_id: unidadeId }
+        });
+
+        if (forwarded.forwarded && forwarded.data) {
+          res.status(forwarded.status).json(forwarded.data);
+          return;
+        }
+
+        res.status(200).json({
+          ok: true,
+          motor: motorName,
+          service: `${motorName}-service`,
+          extractedMicroservice: true,
+          degraded: true,
+          error: forwarded.error || `${motorName}-service indisponivel no gateway`
+        });
+      })
+    );
+  });
+}
+
 export function registerAllIsolatedMotors(app: Express, bridge: UrutauMotorHostBridge): void {
   const provider = {
     getDb: bridge.getDb,
     saveDb: bridge.saveDb
   };
 
-  app.use('/api/motors/escala', createEscalaMotorRouter(provider));
+  app.use('/api/motors/escala', createExtractedMicroserviceMotorProxy('escala', '/escala/status'));
   app.use('/api/motors/reservas', createReservasMotorRouter(provider));
-  app.use('/api/motors/caixa', createCaixaMotorRouter(provider));
+  app.use('/api/motors/caixa', createExtractedMicroserviceMotorProxy('caixa', '/caixa/status'));
   app.use('/api/motors/pdv', createPdvMotorRouter(provider));
   app.use('/api/motors/rh-cargos', createRhCargosMotorRouter(provider));
   app.use('/api/motors/governanca', createGovernancaMotorRouter(provider));

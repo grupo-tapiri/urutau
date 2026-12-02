@@ -60,6 +60,56 @@ services:
           cpus: "0.50"
           memory: 256M
 
+  caixa-service:
+    build:
+      context: .
+      dockerfile: services/caixa-service/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      CAIXA_PORT: 4003
+      CAIXA_DB_PATH: /app/data/caixa-service.db.json
+      EVENT_BROKER_DIR: /app/data/event-broker
+      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:-troque_esta_senha_segura}@rabbitmq:5672
+    volumes:
+      - caixa_data:/app/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+
+  escala-service:
+    build:
+      context: .
+      dockerfile: services/escala-service/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      ESCALA_PORT: 4004
+      ESCALA_DB_PATH: /app/data/escala-service.db.json
+      EVENT_BROKER_DIR: /app/data/event-broker
+      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:-troque_esta_senha_segura}@rabbitmq:5672
+    volumes:
+      - escala_data:/app/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+
 volumes:
   pdv_data:
   estoque_data:
+  caixa_data:
+  escala_data:

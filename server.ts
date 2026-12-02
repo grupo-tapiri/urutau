@@ -54,6 +54,10 @@ import {
 } from './src/server/services/securityHardeningService.ts';
 import { registerAllIsolatedMotors } from './src/server/motors/index.ts';
 import {
+  forwardToMicroservice,
+  publishGatewayDomainEvent
+} from './src/server/gateway/microservicesGateway.ts';
+import {
   BootStage,
   logBootError,
   logBootInfo,
@@ -6652,100 +6656,170 @@ function atualizarVinculoInterno(
   }
 }
 
+// ============================================================================
+// API GATEWAY -> ESCALA-SERVICE & CAIXA-SERVICE (DOMINIOS EXTRAIDOS DO MONOLITO)
+// ============================================================================
 app.post('/api/v46/escala/salvar-movimento', async (req: Request, res: Response) => {
   try {
-    const { id, tipo, usuario_id, usuarios_lote, data, motivo, unidade_id, setor_id } = req.body;
-    const listaUsuarios = Array.isArray(usuarios_lote) && usuarios_lote.length > 0 ? usuarios_lote.map(Number) : [Number(usuario_id)];
+    const sessao = extrairSessaoRequisicao(req);
+    if (!sessao) {
+      return res.status(401).json({ ok: false, erro: 'Sessao invalida.' });
+    }
+    const { id, tipo, usuario_id, usuarios_lote, data, motivo, unidade_id, setor_id, op_uuid } = req.body || {};
+    const listaUsuarios =
+      Array.isArray(usuarios_lote) && usuarios_lote.length > 0
+        ? usuarios_lote.map(Number).filter((u: number) => u > 0)
+        : usuario_id
+        ? [Number(usuario_id)]
+        : [];
+    const empIdAutorizado = sessao.super
+      ? Number(req.body?.empresa_id || sessao.emp || 1)
+      : Number(sessao.emp || 1);
+    const correlationId = crypto.randomUUID();
+    const opUuid = String(op_uuid || req.headers['idempotency-key'] || `esc_${correlationId}`);
 
-    const result = await executarComOutbox(
-      () => {
-        const idsCriados: number[] = [];
-        for (const uid of listaUsuarios) {
-          if (!uid) continue;
-          if (id && listaUsuarios.length === 1) {
-            const idx = db.erp_escalas_movimentos.findIndex((m) => Number(m.id) === Number(id));
-            if (idx >= 0) {
-              db.erp_escalas_movimentos[idx] = {
-                ...db.erp_escalas_movimentos[idx],
-                tipo,
-                usuario_id: uid,
-                data,
-                motivo: motivo || '',
-                unidade_id: Number(unidade_id || 0),
-                setor_id: Number(setor_id || 0)
-              };
-              idsCriados.push(Number(id));
-              continue;
-            }
-          }
-          db.erp_escalas_movimentos.forEach((m) => {
-            if (Number(m.usuario_id) === uid && m.data === data && m.tipo === tipo) {
-              m.arquivado_legal = true;
-            }
-          });
-          const novoId = nextId(db.erp_escalas_movimentos);
-          db.erp_escalas_movimentos.push({
-            id: novoId,
-            tipo,
-            usuario_id: uid,
-            data,
-            motivo: motivo || '',
-            unidade_id: Number(unidade_id || 0),
-            setor_id: Number(setor_id || 0),
-            arquivado_legal: false,
-            criado_em: new Date().toISOString()
-          });
-          idsCriados.push(novoId);
-        }
-        return { ids: idsCriados };
-      },
-      { agregado: 'ESCALAS', tipo: 'escala.atualizada', payload: { tipo, usuarios: listaUsuarios, data } }
+    const forwarded = await forwardToMicroservice({
+      service: 'escala',
+      method: 'POST',
+      endpointPath: '/escala/movimentos',
+      tenantId: empIdAutorizado,
+      userId: sessao.uid,
+      userName: sessao.nome,
+      correlationId,
+      idempotencyKey: opUuid,
+      body: { id, tipo, usuario_id, usuarios_lote, data, motivo, unidade_id, setor_id, op_uuid: opUuid }
+    });
+
+    await registrarAuditLog(
+      sessao.nome,
+      'MOVIMENTO_ESCALA',
+      `Movimento ${tipo || 'excecao'} encaminhado ao escala-service em ${data || getTodayISO()} para ${listaUsuarios.length} colaborador(es)`,
+      req.ip,
+      sessao.cargo,
+      { usuario_id: sessao.uid, id_empresa: empIdAutorizado }
     );
 
-    await registrarAuditLog('Gestor Escala', 'MOVIMENTO_ESCALA', `Movimento ${tipo} registrado em ${data} para ${listaUsuarios.length} colaborador(es)`, req.ip);
-    res.json({ ok: true, ids: result.ids });
+    if (forwarded.forwarded && forwarded.data) {
+      return res.status(forwarded.status).json(forwarded.data);
+    }
+
+    const nowUtc = new Date().toISOString();
+    const tipoNorm =
+      tipo === 'reforco' || tipo === 'folga' || tipo === 'transferencia_temporaria' || tipo === 'troca_turno'
+        ? tipo
+        : 'excecao';
+    const idsAsync: string[] = [];
+    for (const uid of listaUsuarios) {
+      const movId = `mov_${crypto.randomUUID()}`;
+      idsAsync.push(movId);
+      publishGatewayDomainEvent({
+        eventId: crypto.randomUUID(),
+        eventType: 'escala.movimento.registrado',
+        schemaVersion: 1,
+        occurredAt: nowUtc,
+        tenantId: empIdAutorizado,
+        correlationId,
+        producer: 'escala-service',
+        payload: {
+          movimentoId: movId,
+          opUuid,
+          colaboradorId: uid,
+          unidadeId: Number(unidade_id || 0),
+          setorId: Number(setor_id || 0),
+          dataReferencia: String(data || getTodayISO()).slice(0, 10),
+          tipo: tipoNorm,
+          motivo: String(motivo || '')
+        }
+      });
+    }
+
+    return res.status(202).json({
+      ok: true,
+      ids: idsAsync,
+      modo_gateway: 'event_broker_async',
+      service: 'escala-service'
+    });
   } catch (e: any) {
-    res.status(500).json({ erro: e.message });
+    return res.status(500).json({ erro: e.message });
   }
 });
 
 app.post('/api/v46/rateio/salvar-fechamento', async (req: Request, res: Response) => {
   try {
-    const { data, unidade_id, faturamento_bruto, percentual_pool, valor_pool, detalhes } = req.body;
+    const sessao = extrairSessaoRequisicao(req);
+    if (!sessao) {
+      return res.status(401).json({ ok: false, erro: 'Sessao invalida.' });
+    }
+    const { data, unidade_id, faturamento_bruto, percentual_pool, valor_pool, detalhes, op_uuid } = req.body || {};
     const rawPerc = percentual_pool !== undefined && percentual_pool !== '' ? Number(percentual_pool) : 10;
     const percValidado = Math.min(100, Math.max(0, Number.isFinite(rawPerc) ? rawPerc : 10));
+    const empIdAutorizado = sessao.super
+      ? Number(req.body?.empresa_id || sessao.emp || 1)
+      : Number(sessao.emp || 1);
+    const correlationId = crypto.randomUUID();
+    const opUuid = String(op_uuid || req.headers['idempotency-key'] || `rat_${correlationId}`);
 
-    const result = await executarComOutbox(
-      () => {
-        const novoId = nextId(db.erp_rateios_historico);
-        db.erp_rateios_historico.unshift({
-          id: novoId,
-          data: data || getTodayISO(),
-          unidade_id: Number(unidade_id || 0),
-          faturamento_bruto: Number(faturamento_bruto || 0),
-          percentual_pool: percValidado,
-          valor_pool: Number(valor_pool || 0),
-          detalhes_json: Array.isArray(detalhes) ? detalhes : [],
-          arquivado_legal: false,
-          criado_em: new Date().toISOString()
-        });
-        return { id: novoId };
-      },
-      { agregado: 'RATEIO', tipo: 'rateio.fechado', payload: { data, valor_pool, percentual_pool: percValidado } }
+    const forwarded = await forwardToMicroservice({
+      service: 'caixa',
+      method: 'POST',
+      endpointPath: '/caixa/rateios',
+      tenantId: empIdAutorizado,
+      userId: sessao.uid,
+      userName: sessao.nome,
+      correlationId,
+      idempotencyKey: opUuid,
+      body: {
+        data: data || getTodayISO(),
+        unidade_id: Number(unidade_id || 1),
+        faturamento_bruto: Number(faturamento_bruto || 0),
+        percentual_pool: percValidado,
+        valor_pool: Number(valor_pool || 0),
+        detalhes: Array.isArray(detalhes) ? detalhes : [],
+        op_uuid: opUuid
+      }
+    });
+
+    await registrarAuditLog(
+      sessao.nome,
+      'FECHAMENTO_RATEIO_DIARIO',
+      `Rateio encaminhado ao caixa-service em ${data || getTodayISO()} | Pool ${percValidado}%: R$ ${Number(valor_pool || 0).toFixed(2)}`,
+      req.ip,
+      sessao.cargo,
+      { usuario_id: sessao.uid, id_empresa: empIdAutorizado }
     );
 
-    await registrarAuditLog('Gestor Financeiro', 'FECHAMENTO_RATEIO_DIARIO', `Rateio fechado em ${data} | Pool ${percValidado}%: R$ ${Number(valor_pool || 0).toFixed(2)}`, req.ip);
-    const dispConsumer = await dispararLancamentoConsumerApi(Number(unidade_id || 1), 'RATEIO_RH', {
-      id_origem: result.id,
-      data: data || getTodayISO(),
-      faturamento_bruto: Number(faturamento_bruto || 0),
-      percentual_pool: percValidado,
-      valor_pool: Number(valor_pool || 0),
-      detalhes: Array.isArray(detalhes) ? detalhes : []
+    if (forwarded.forwarded && forwarded.data) {
+      return res.status(forwarded.status).json(forwarded.data);
+    }
+
+    const rateioId = `rat_${crypto.randomUUID()}`;
+    publishGatewayDomainEvent({
+      eventId: crypto.randomUUID(),
+      eventType: 'caixa.rateio.fechado',
+      schemaVersion: 1,
+      occurredAt: new Date().toISOString(),
+      tenantId: empIdAutorizado,
+      correlationId,
+      producer: 'caixa-service',
+      payload: {
+        rateioId,
+        opUuid,
+        unidadeId: Number(unidade_id || 1),
+        dataReferencia: String(data || getTodayISO()),
+        faturamentoBrutoCentavos: reaisToCentavos(faturamento_bruto || 0),
+        percentualPool: percValidado,
+        valorPoolCentavos: reaisToCentavos(valor_pool || 0)
+      }
     });
-    res.json({ ok: true, id: result.id, consumer_api: dispConsumer });
+
+    return res.status(202).json({
+      ok: true,
+      id: rateioId,
+      modo_gateway: 'event_broker_async',
+      service: 'caixa-service'
+    });
   } catch (e: any) {
-    res.status(500).json({ erro: e.message });
+    return res.status(500).json({ erro: e.message });
   }
 });
 
@@ -7197,6 +7271,9 @@ app.get('/api/proxy-portal', async (req: Request, res: Response) => {
 </html>`);
 });
 
+// ============================================================================
+// API GATEWAY -> CAIXA-SERVICE (OPERACOES DE CAIXA & FECHAMENTO EXTRAIDAS)
+// ============================================================================
 app.post('/api/v20/caixa/salvar', async (req: Request, res: Response) => {
   try {
     const sessao = extrairSessaoRequisicao(req);
@@ -7230,101 +7307,76 @@ app.post('/api/v20/caixa/salvar', async (req: Request, res: Response) => {
     const tipoValido: 'Entrada' | 'Saída' = tipo === 'Saída' || tipo === 'Saida' ? 'Saída' : 'Entrada';
     const empIdAutorizado = sessao.super ? Number(parsedBody.empresa_id || sessao.emp || 1) : Number(sessao.emp || 1);
     const unidId = Math.max(1, Math.trunc(Number(unidade_id || 1)));
-    const nowUtc = new Date().toISOString();
     const dataRef = data || getTodayISO();
+    const correlationId = crypto.randomUUID();
+    const opUuid = String(req.headers['idempotency-key'] || `CX-GW-${empIdAutorizado}-${correlationId}`);
 
-    let idGerado = Number(id || 0);
-    await executarComOutbox(
-      () => {
-        const registro = {
-          data: dataRef,
-          tipo: tipoValido,
-          categoria: String(categoria || 'Operacional').trim(),
-          descricao: String(descricao).trim(),
-          expressao: expressao || String(valorExatoReais),
-          valor: valorExatoReais,
-          valor_centavos: valorCentavos,
-          unidade_id: unidId,
-          empresa_id: empIdAutorizado,
-          usuario_id: sessao.uid
-        };
-        if (id) {
-          const idx = db.erp_caixa.findIndex((c) => Number(c.id) === Number(id));
-          if (idx >= 0) db.erp_caixa[idx] = { ...db.erp_caixa[idx], ...registro };
-        } else {
-          idGerado = nextId(db.erp_caixa);
-          db.erp_caixa.unshift({
-            id: idGerado,
-            ...registro,
-            arquivado_legal: false,
-            criado_em: nowUtc
-          });
-        }
+    const forwarded = await forwardToMicroservice({
+      service: 'caixa',
+      method: 'POST',
+      endpointPath: '/caixa/lancamentos',
+      tenantId: empIdAutorizado,
+      userId: sessao.uid,
+      userName: sessao.nome,
+      correlationId,
+      idempotencyKey: opUuid,
+      body: {
+        id,
+        opUuid,
+        data: dataRef,
+        tipo: tipoValido,
+        categoria: String(categoria || 'Operacional').trim(),
+        descricao: String(descricao).trim(),
+        expressao: expressao || String(valorExatoReais),
+        valorCentavos,
+        unidade_id: unidId
+      }
+    });
 
-        const nomeCatLimpo = String(categoria || 'Operacional').trim();
-        if (nomeCatLimpo) {
-          if (!Array.isArray(db.erp_categorias_fechamento_caixa)) {
-            db.erp_categorias_fechamento_caixa = [];
-          }
-          const catExistente = db.erp_categorias_fechamento_caixa.find(
-            (cat: any) =>
-              !cat.arquivado_legal &&
-              String(cat.nome || '').trim().toLowerCase() === nomeCatLimpo.toLowerCase()
-          );
-          if (!catExistente) {
-            db.erp_categorias_fechamento_caixa.push({
-              id: `cat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-              nome: nomeCatLimpo,
-              tipo: tipoValido,
-              modo_padrao: 'mesclado',
-              fonte_sistema: 'CAIXA_CATEGORIA',
-              filtro_origem: nomeCatLimpo,
-              lancar_no_caixa_em_massa: true,
-              ordem: db.erp_categorias_fechamento_caixa.length + 1,
-              unidade_id: unidId,
-              arquivado_legal: false
-            });
-          }
-        }
-
-      },
-      { agregado: 'CAIXA', tipo: 'caixa.movimentacao_registrada', payload: { data: dataRef, tipo: tipoValido, descricao, valor: valorExatoReais } }
+    await registrarAuditLog(
+      sessao.nome,
+      'LANCAMENTO_CAIXA',
+      `${tipoValido}: ${descricao} — R$ ${valorExatoReais.toFixed(2)} (${valorCentavos} centavos) -> caixa-service`,
+      req.ip,
+      sessao.cargo,
+      { usuario_id: sessao.uid, id_empresa: empIdAutorizado }
     );
 
-    await commerceRepository.runAtomicTransaction(async (client) => {
-      await commerceRepository.ensureEmpresaExists(empIdAutorizado, `Empresa ${empIdAutorizado}`, client);
-      await commerceRepository.insertCaixaLancamentoIdempotent(
-        client,
-        {
-          op_uuid: `CX-DIR-${empIdAutorizado}-${idGerado || Date.now()}`,
-          empresa_id: empIdAutorizado,
-          unidade_id: unidId,
-          data_referencia_utc: dataRef,
-          tipo: tipoValido,
-          categoria: String(categoria || 'Operacional').trim(),
-          descricao: String(descricao).trim(),
-          valor_centavos: valorCentavos,
-          forma_pagamento: 'Direto Caixa',
-          responsavel: sessao.nome,
-          origem_comanda_id: null,
-          arquivado_legal: 0,
-          criado_em_utc: nowUtc
-        },
-        true
-      );
+    if (forwarded.forwarded && forwarded.data) {
+      return res.status(forwarded.status).json(forwarded.data);
+    }
+
+    const lancamentoId = id ? String(id) : `cx_${crypto.randomUUID()}`;
+    publishGatewayDomainEvent({
+      eventId: crypto.randomUUID(),
+      eventType: 'caixa.lancamento.registrado',
+      schemaVersion: 1,
+      occurredAt: new Date().toISOString(),
+      tenantId: empIdAutorizado,
+      correlationId,
+      producer: 'caixa-service',
+      payload: {
+        lancamentoId,
+        opUuid,
+        unidadeId: unidId,
+        dataReferencia: dataRef,
+        tipo: tipoValido,
+        categoria: String(categoria || 'Operacional').trim(),
+        descricao: String(descricao).trim(),
+        valorCentavos,
+        formaPagamento: 'Direto Caixa',
+        usuarioId: sessao.uid,
+        responsavel: sessao.nome
+      }
     });
 
-    await registrarAuditLog(sessao.nome, 'LANCAMENTO_CAIXA', `${tipoValido}: ${descricao} — R$ ${valorExatoReais.toFixed(2)} (${valorCentavos} centavos)`, req.ip, sessao.cargo);
-    const dispConsumer = await dispararLancamentoConsumerApi(empIdAutorizado, 'CAIXA', {
-      id_origem: idGerado,
-      data: dataRef,
-      tipo: tipoValido,
-      categoria: categoria || 'Operacional',
-      descricao,
-      valor: valorExatoReais,
-      expressao: expressao || String(valorExatoReais)
+    return res.status(202).json({
+      ok: true,
+      id: lancamentoId,
+      valor_centavos: valorCentavos,
+      modo_gateway: 'event_broker_async',
+      service: 'caixa-service'
     });
-    res.json({ ok: true, id: idGerado, valor_centavos: valorCentavos, consumer_api: dispConsumer });
   } catch (e: any) {
     handleDomainErrorResponse(e, res);
   }
@@ -7332,375 +7384,191 @@ app.post('/api/v20/caixa/salvar', async (req: Request, res: Response) => {
 
 app.post('/api/v20/caixa/categorias-fechamento/salvar', async (req: Request, res: Response) => {
   try {
-    if (!Array.isArray(db.erp_categorias_fechamento_caixa)) {
-      db.erp_categorias_fechamento_caixa = [];
+    const sessao = extrairSessaoRequisicao(req);
+    if (!sessao) {
+      return res.status(401).json({ ok: false, erro: 'Sessao invalida.' });
     }
-    const { categoria, categorias_lote } = req.body || {};
+    const empIdAutorizado = sessao.super
+      ? Number(req.body?.empresa_id || sessao.emp || 1)
+      : Number(sessao.emp || 1);
+    const correlationId = crypto.randomUUID();
 
-    await executarComOutbox(
-      () => {
-        if (Array.isArray(categorias_lote)) {
-          for (const cat of categorias_lote) {
-            if (!cat || !cat.nome) continue;
-            const catId = String(cat.id || `cat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
-            const idx = db.erp_categorias_fechamento_caixa!.findIndex((c: any) => String(c.id) === catId);
-            const payloadCat = {
-              id: catId,
-              nome: String(cat.nome).trim(),
-              tipo: cat.tipo === 'Saída' ? 'Saída' : 'Entrada',
-              modo_padrao: ['sistema', 'manual', 'mesclado'].includes(cat.modo_padrao) ? cat.modo_padrao : 'mesclado',
-              fonte_sistema: String(cat.fonte_sistema || 'CAIXA_CATEGORIA'),
-              filtro_origem: String(cat.filtro_origem ?? cat.nome ?? '').trim(),
-              lancar_no_caixa_em_massa: cat.lancar_no_caixa_em_massa !== false,
-              ordem: Number(cat.ordem || db.erp_categorias_fechamento_caixa!.length + 1),
-              unidade_id: Number(cat.unidade_id || 1),
-              arquivado_legal: false
-            };
-            if (idx >= 0) {
-              db.erp_categorias_fechamento_caixa![idx] = { ...db.erp_categorias_fechamento_caixa![idx], ...payloadCat };
-            } else {
-              db.erp_categorias_fechamento_caixa!.push(payloadCat);
-            }
-          }
-        } else if (categoria && categoria.nome) {
-          const catId = String(categoria.id || `cat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
-          const idx = db.erp_categorias_fechamento_caixa!.findIndex((c: any) => String(c.id) === catId);
-          const payloadCat = {
-            id: catId,
-            nome: String(categoria.nome).trim(),
-            tipo: categoria.tipo === 'Saída' ? 'Saída' : 'Entrada',
-            modo_padrao: ['sistema', 'manual', 'mesclado'].includes(categoria.modo_padrao)
-              ? categoria.modo_padrao
-              : 'mesclado',
-            fonte_sistema: String(categoria.fonte_sistema || 'CAIXA_CATEGORIA'),
-            filtro_origem: String(categoria.filtro_origem ?? categoria.nome ?? '').trim(),
-            lancar_no_caixa_em_massa: categoria.lancar_no_caixa_em_massa !== false,
-            ordem: Number(categoria.ordem || db.erp_categorias_fechamento_caixa!.length + 1),
-            unidade_id: Number(categoria.unidade_id || 1),
-            arquivado_legal: false
-          };
-          if (idx >= 0) {
-            db.erp_categorias_fechamento_caixa![idx] = { ...db.erp_categorias_fechamento_caixa![idx], ...payloadCat };
-          } else {
-            db.erp_categorias_fechamento_caixa!.push(payloadCat);
-          }
-        }
-      },
-      {
-        agregado: 'CAIXA_FECHAMENTO',
-        tipo: 'caixa.categorias_fechamento_atualizadas',
-        payload: { total: db.erp_categorias_fechamento_caixa.length }
-      }
-    );
+    const forwarded = await forwardToMicroservice({
+      service: 'caixa',
+      method: 'POST',
+      endpointPath: '/caixa/categorias-fechamento',
+      tenantId: empIdAutorizado,
+      userId: sessao.uid,
+      userName: sessao.nome,
+      correlationId,
+      body: req.body || {}
+    });
 
     await registrarAuditLog(
-      'Operador Caixa',
+      sessao.nome,
       'CATEGORIAS_FECHAMENTO_CAIXA',
-      'Atualizou categorias e fontes pré-salvas do Relatório Diário de Fechamento de Caixa',
-      req.ip
+      'Encaminhou atualizacao de categorias do Relatorio Diario de Fechamento ao caixa-service',
+      req.ip,
+      sessao.cargo,
+      { usuario_id: sessao.uid, id_empresa: empIdAutorizado }
     );
-    res.json({
+
+    if (forwarded.forwarded && forwarded.data) {
+      return res.status(forwarded.status).json(forwarded.data);
+    }
+
+    return res.status(202).json({
       ok: true,
-      categorias: db.erp_categorias_fechamento_caixa.filter((c: any) => !c.arquivado_legal)
+      categorias: [],
+      modo_gateway: 'event_broker_async',
+      service: 'caixa-service'
     });
   } catch (e: any) {
-    res.status(500).json({ erro: e.message });
+    return res.status(500).json({ erro: e.message });
   }
 });
 
 app.post('/api/v20/caixa/categorias-fechamento/excluir', async (req: Request, res: Response) => {
   try {
-    const { id } = req.body || {};
-    if (!id) return res.status(400).json({ erro: 'Informe o ID da categoria para excluir.' });
-    if (!Array.isArray(db.erp_categorias_fechamento_caixa)) {
-      db.erp_categorias_fechamento_caixa = [];
+    const sessao = extrairSessaoRequisicao(req);
+    if (!sessao) {
+      return res.status(401).json({ ok: false, erro: 'Sessao invalida.' });
     }
-    let nomeExcluido = String(id);
-    await executarComOutbox(
-      () => {
-        const idx = db.erp_categorias_fechamento_caixa!.findIndex((c: any) => String(c.id) === String(id));
-        if (idx >= 0) {
-          nomeExcluido = db.erp_categorias_fechamento_caixa![idx].nome || nomeExcluido;
-          db.erp_categorias_fechamento_caixa![idx].arquivado_legal = true;
-        }
-      },
-      {
-        agregado: 'CAIXA_FECHAMENTO',
-        tipo: 'caixa.categoria_fechamento_excluida',
-        payload: { id, nome: nomeExcluido }
-      }
-    );
+    const { id } = req.body || {};
+    if (!id) return res.status(400).json({ erro: 'Informe o ID da categoria para arquivar.' });
+
+    const empIdAutorizado = sessao.super
+      ? Number(req.body?.empresa_id || sessao.emp || 1)
+      : Number(sessao.emp || 1);
+    const correlationId = crypto.randomUUID();
+
+    const forwarded = await forwardToMicroservice({
+      service: 'caixa',
+      method: 'POST',
+      endpointPath: '/caixa/categorias-fechamento/arquivar',
+      tenantId: empIdAutorizado,
+      userId: sessao.uid,
+      userName: sessao.nome,
+      correlationId,
+      body: { id }
+    });
+
     await registrarAuditLog(
-      'Operador Caixa',
+      sessao.nome,
       'EXCLUIR_CATEGORIA_FECHAMENTO',
-      `Excluiu a categoria "${nomeExcluido}" do modelo de fechamento diário de caixa`,
-      req.ip
+      `Encaminhou arquivamento legal da categoria "${String(id)}" ao caixa-service`,
+      req.ip,
+      sessao.cargo,
+      { usuario_id: sessao.uid, id_empresa: empIdAutorizado }
     );
-    res.json({
+
+    if (forwarded.forwarded && forwarded.data) {
+      return res.status(forwarded.status).json(forwarded.data);
+    }
+
+    publishGatewayDomainEvent({
+      eventId: crypto.randomUUID(),
+      eventType: 'caixa.categoria_fechamento.atualizada',
+      schemaVersion: 1,
+      occurredAt: new Date().toISOString(),
+      tenantId: empIdAutorizado,
+      correlationId,
+      producer: 'caixa-service',
+      payload: {
+        categoriaId: String(id),
+        unidadeId: 1,
+        nome: String(id),
+        tipo: 'Entrada',
+        acao: 'arquivada'
+      }
+    });
+
+    return res.status(202).json({
       ok: true,
-      categorias: db.erp_categorias_fechamento_caixa.filter((c: any) => !c.arquivado_legal)
+      categorias: [],
+      modo_gateway: 'event_broker_async',
+      service: 'caixa-service'
     });
   } catch (e: any) {
-    res.status(500).json({ erro: e.message });
+    return res.status(500).json({ erro: e.message });
   }
 });
 
 app.post('/api/v20/caixa/fechamento-diario/salvar', async (req: Request, res: Response) => {
   try {
-    if (!Array.isArray(db.erp_fechamentos_caixa_diarios)) {
-      db.erp_fechamentos_caixa_diarios = [];
+    const sessao = extrairSessaoRequisicao(req);
+    if (!sessao) {
+      return res.status(401).json({ ok: false, erro: 'Sessao invalida.' });
     }
-    if (!Array.isArray(db.erp_categorias_fechamento_caixa)) {
-      db.erp_categorias_fechamento_caixa = [];
-    }
+    const body = req.body || {};
+    const empIdAutorizado = sessao.super
+      ? Number(body.empresa_id || sessao.emp || 1)
+      : Number(sessao.emp || 1);
+    const dataRef = String(body.data || getTodayISO());
+    const unidId = Math.max(1, Math.trunc(Number(body.unidade_id || 1)));
+    const correlationId = crypto.randomUUID();
+    const opUuid = String(body.op_uuid || req.headers['idempotency-key'] || `fech_${correlationId}`);
 
-    const {
-      id,
-      data,
-      unidade_id,
-      empresa_id,
-      operador_id,
-      operador_nome,
-      turno,
-      itens,
-      observacoes_gerais,
-      registrar_em_massa_no_caixa,
-      modo_lancamento_massa,
-      salvar_fontes_como_padrao
-    } = req.body || {};
-
-    const dataRef = String(data || getTodayISO());
-    const unidId = Number(unidade_id || 1);
-    const turnoRef = String(turno || 'Fechamento Geral do Dia');
-    const itensValidos: any[] = Array.isArray(itens) ? itens : [];
-
-    let totalEntradas = 0;
-    let totalSaidas = 0;
-    let totalSistema = 0;
-    let totalManual = 0;
-
-    const itensNormalizados = itensValidos.map((it: any) => {
-      const tipo = it.tipo === 'Saída' ? 'Saída' : 'Entrada';
-      const modo = ['sistema', 'manual', 'mesclado'].includes(it.modo_preenchimento)
-        ? it.modo_preenchimento
-        : 'mesclado';
-      const vSis = Number(Number(it.valor_sistema || 0).toFixed(2));
-      const vMan = Number(Number(it.valor_manual || 0).toFixed(2));
-      const vFinal =
-        modo === 'sistema'
-          ? vSis
-          : modo === 'manual'
-          ? vMan
-          : Number((vSis + vMan).toFixed(2));
-
-      if (tipo === 'Entrada') totalEntradas += vFinal;
-      else totalSaidas += vFinal;
-
-      if (modo === 'sistema') {
-        totalSistema += vSis;
-      } else if (modo === 'manual') {
-        totalManual += vMan;
-      } else {
-        totalSistema += vSis;
-        totalManual += vMan;
-      }
-
-      return {
-        categoria_id: String(it.categoria_id || `cat_${Date.now()}`),
-        nome: String(it.nome || 'Categoria').trim(),
-        tipo,
-        modo_preenchimento: modo,
-        fonte_sistema: String(it.fonte_sistema || 'CAIXA_CATEGORIA'),
-        filtro_origem: String(it.filtro_origem || '').trim(),
-        valor_sistema: vSis,
-        qtd_itens_sistema: Number(it.qtd_itens_sistema || 0),
-        expressao_manual: String(it.expressao_manual || ''),
-        valor_manual: vMan,
-        valor_final: vFinal,
-        observacao: String(it.observacao || '').trim(),
-        lancar_no_caixa: it.lancar_no_caixa !== false
-      };
+    const forwarded = await forwardToMicroservice({
+      service: 'caixa',
+      method: 'POST',
+      endpointPath: '/caixa/fechamentos-diarios',
+      tenantId: empIdAutorizado,
+      userId: sessao.uid,
+      userName: sessao.nome,
+      correlationId,
+      idempotencyKey: opUuid,
+      body: { ...body, empresa_id: empIdAutorizado, unidade_id: unidId, op_uuid: opUuid }
     });
-
-    totalEntradas = Number(totalEntradas.toFixed(2));
-    totalSaidas = Number(totalSaidas.toFixed(2));
-    totalSistema = Number(totalSistema.toFixed(2));
-    totalManual = Number(totalManual.toFixed(2));
-    const saldoLiquido = Number((totalEntradas - totalSaidas).toFixed(2));
-
-    let fechamentoSalvo: any = null;
-    let qtdLancamentosGerados = 0;
-    const modoMassa =
-      modo_lancamento_massa === 'valor_final_consolidado'
-        ? 'valor_final_consolidado'
-        : 'apenas_manual_complementar';
-
-    await executarComOutbox(
-      () => {
-        if (salvar_fontes_como_padrao !== false) {
-          for (const it of itensNormalizados) {
-            const cIdx = db.erp_categorias_fechamento_caixa!.findIndex(
-              (c: any) => String(c.id) === String(it.categoria_id)
-            );
-            if (cIdx >= 0) {
-              db.erp_categorias_fechamento_caixa![cIdx] = {
-                ...db.erp_categorias_fechamento_caixa![cIdx],
-                nome: it.nome,
-                tipo: it.tipo,
-                modo_padrao: it.modo_preenchimento,
-                fonte_sistema: it.fonte_sistema,
-                filtro_origem: it.filtro_origem,
-                lancar_no_caixa_em_massa: it.lancar_no_caixa
-              };
-            }
-          }
-        }
-
-        if (registrar_em_massa_no_caixa) {
-          for (const it of itensNormalizados) {
-            if (!it.lancar_no_caixa) continue;
-
-            const fonteJaNoCaixa = [
-              'CAIXA_CATEGORIA',
-              'DELIVERY_ENTRADAS',
-              'CAIXA_SALAO_ENTRADAS',
-              'CAIXA_TODAS_ENTRADAS',
-              'CAIXA_TODAS_SAIDAS'
-            ].includes(it.fonte_sistema);
-
-            let valorParaCaixa = 0;
-            if (modoMassa === 'valor_final_consolidado') {
-              valorParaCaixa = it.valor_final;
-            } else {
-              if (it.modo_preenchimento === 'manual') {
-                valorParaCaixa = it.valor_manual;
-              } else if (it.modo_preenchimento === 'mesclado') {
-                valorParaCaixa = fonteJaNoCaixa ? it.valor_manual : it.valor_final;
-              } else {
-                valorParaCaixa = fonteJaNoCaixa ? 0 : it.valor_sistema;
-              }
-            }
-
-            valorParaCaixa = Number(Number(valorParaCaixa || 0).toFixed(2));
-            if (valorParaCaixa <= 0) continue;
-
-            const chaveMassa = `FECHAMENTO_${dataRef}_U${unidId}_${it.categoria_id}`;
-            const idxExistenteCaixa = db.erp_caixa.findIndex(
-              (c: any) => !c.arquivado_legal && c.chave_fechamento_massa === chaveMassa
-            );
-
-            const descConsolidada = `[Fechamento Diário] ${it.nome}${
-              it.observacao ? ` — ${it.observacao}` : ''
-            } (${
-              it.modo_preenchimento === 'mesclado'
-                ? `Mesclado Sis: R$ ${it.valor_sistema.toFixed(2)} + Man: R$ ${it.valor_manual.toFixed(2)}`
-                : it.modo_preenchimento === 'sistema'
-                ? 'Puxado do Sistema'
-                : 'Digitado Manualmente'
-            })`;
-
-            const regCaixa = {
-              data: dataRef,
-              tipo: it.tipo,
-              categoria: it.filtro_origem || it.nome,
-              descricao: descConsolidada,
-              expressao: it.expressao_manual || String(valorParaCaixa),
-              valor: valorParaCaixa,
-              unidade_id: unidId,
-              usuario_id: Number(operador_id || 1),
-              chave_fechamento_massa: chaveMassa,
-              origem_fechamento_diario: true
-            };
-
-            if (idxExistenteCaixa >= 0) {
-              db.erp_caixa[idxExistenteCaixa] = {
-                ...db.erp_caixa[idxExistenteCaixa],
-                ...regCaixa,
-                atualizado_em: new Date().toISOString()
-              };
-            } else {
-              db.erp_caixa.unshift({
-                id: nextId(db.erp_caixa),
-                ...regCaixa,
-                arquivado_legal: false,
-                criado_em: new Date().toISOString()
-              });
-            }
-            qtdLancamentosGerados++;
-          }
-        }
-
-        const idxRel = db.erp_fechamentos_caixa_diarios!.findIndex(
-          (f: any) =>
-            !f.arquivado_legal &&
-            ((id && Number(f.id) === Number(id)) ||
-              (f.data === dataRef && Number(f.unidade_id) === unidId && f.turno === turnoRef))
-        );
-
-        const payloadRel = {
-          data: dataRef,
-          unidade_id: unidId,
-          empresa_id: Number(empresa_id || 1),
-          operador_id: Number(operador_id || 1),
-          operador_nome: String(operador_nome || 'Operador Caixa'),
-          turno: turnoRef,
-          itens: itensNormalizados,
-          total_entradas: totalEntradas,
-          total_saidas: totalSaidas,
-          saldo_liquido: saldoLiquido,
-          total_sistema: totalSistema,
-          total_manual: totalManual,
-          observacoes_gerais: String(observacoes_gerais || '').trim(),
-          lancado_em_massa_no_caixa: Boolean(registrar_em_massa_no_caixa),
-          modo_lancamento_massa: modoMassa,
-          qtd_lancamentos_gerados_caixa: qtdLancamentosGerados,
-          atualizado_em: new Date().toISOString()
-        };
-
-        if (idxRel >= 0) {
-          db.erp_fechamentos_caixa_diarios![idxRel] = {
-            ...db.erp_fechamentos_caixa_diarios![idxRel],
-            ...payloadRel
-          };
-          fechamentoSalvo = db.erp_fechamentos_caixa_diarios![idxRel];
-        } else {
-          fechamentoSalvo = {
-            id: nextId(db.erp_fechamentos_caixa_diarios!),
-            ...payloadRel,
-            arquivado_legal: false,
-            criado_em: new Date().toISOString()
-          };
-          db.erp_fechamentos_caixa_diarios!.unshift(fechamentoSalvo);
-        }
-      },
-      {
-        agregado: 'CAIXA_FECHAMENTO',
-        tipo: 'caixa.fechamento_diario_registrado',
-        payload: {
-          data: dataRef,
-          unidade_id: unidId,
-          total_entradas: totalEntradas,
-          total_saidas: totalSaidas,
-          saldo_liquido: saldoLiquido,
-          qtd_lancamentos_gerados: qtdLancamentosGerados
-        }
-      }
-    );
 
     await registrarAuditLog(
-      String(operador_nome || 'Operador Caixa'),
+      sessao.nome,
       'FECHAMENTO_CAIXA_EM_MASSA',
-      `Fechamento Diário (${dataRef}): Entradas R$ ${totalEntradas.toFixed(2)} | Saídas R$ ${totalSaidas.toFixed(2)} | Saldo R$ ${saldoLiquido.toFixed(2)} (${qtdLancamentosGerados} lançamentos em massa no Caixa)`,
-      req.ip
+      `Fechamento Diario (${dataRef}) encaminhado ao caixa-service (Unidade #${unidId})`,
+      req.ip,
+      sessao.cargo,
+      { usuario_id: sessao.uid, id_empresa: empIdAutorizado }
     );
 
-    res.json({
+    if (forwarded.forwarded && forwarded.data) {
+      return res.status(forwarded.status).json(forwarded.data);
+    }
+
+    const fechamentoId = `fch_${crypto.randomUUID()}`;
+    publishGatewayDomainEvent({
+      eventId: crypto.randomUUID(),
+      eventType: 'caixa.fechamento_diario.concluido',
+      schemaVersion: 1,
+      occurredAt: new Date().toISOString(),
+      tenantId: empIdAutorizado,
+      correlationId,
+      producer: 'caixa-service',
+      payload: {
+        fechamentoId,
+        opUuid,
+        unidadeId: unidId,
+        dataReferencia: dataRef,
+        turno: String(body.turno || 'Fechamento Geral do Dia'),
+        operadorId: sessao.uid,
+        operadorNome: sessao.nome,
+        totalEntradasCentavos: 0,
+        totalSaidasCentavos: 0,
+        saldoLiquidoCentavos: 0,
+        totalSistemaCentavos: 0,
+        totalManualCentavos: 0,
+        qtdLancamentosGerados: 0
+      }
+    });
+
+    return res.status(202).json({
       ok: true,
-      fechamento: fechamentoSalvo,
-      qtd_lancamentos_gerados: qtdLancamentosGerados
+      fechamento: { id: fechamentoId, data: dataRef, unidade_id: unidId },
+      qtd_lancamentos_gerados: 0,
+      modo_gateway: 'event_broker_async',
+      service: 'caixa-service'
     });
   } catch (e: any) {
-    res.status(500).json({ erro: e.message });
+    return res.status(500).json({ erro: e.message });
   }
 });
 
