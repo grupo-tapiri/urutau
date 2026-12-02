@@ -3,6 +3,7 @@ import express from 'express';
 import { ParceirosDatabase } from './db/parceirosDatabase.ts';
 import { ParceirosDurableBrokerClient } from './infra/brokerClient.ts';
 import { ParceirosService } from './parceirosService.ts';
+import { applyHttpSecurityHardening } from '../../../packages/shared-events/src/httpHardening.ts';
 
 const PORT = Number(process.env.PARCEIROS_PORT || 4011);
 const DB_PATH =
@@ -12,6 +13,7 @@ const BROKER_DIR =
 
 export function createParceirosApp(service: ParceirosService) {
   const app = express();
+  applyHttpSecurityHardening(app);
   app.use(express.json({ limit: '2mb' }));
 
   // Art. 1o: Bloqueio absoluto de DELETE fisico

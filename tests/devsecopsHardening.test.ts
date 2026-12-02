@@ -1,0 +1,259 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import test from 'node:test';
+import { execFileSync } from 'node:child_process';
+
+import { app as webShellApp } from '../server.ts';
+import { isBlockedHiddenOrSensitivePath } from '../packages/shared-events/src/httpHardening.ts';
+
+import { PdvDatabase } from '../services/pdv-service/src/db/pdvDatabase.ts';
+import { PdvDurableBrokerClient } from '../services/pdv-service/src/infra/brokerClient.ts';
+import { PdvService } from '../services/pdv-service/src/pdvService.ts';
+import { createPdvApp } from '../services/pdv-service/src/index.ts';
+
+import { EstoqueDatabase } from '../services/estoque-service/src/db/estoqueDatabase.ts';
+import { EstoqueDurableBrokerClient } from '../services/estoque-service/src/infra/brokerClient.ts';
+import { EstoqueService } from '../services/estoque-service/src/estoqueService.ts';
+import { createEstoqueApp } from '../services/estoque-service/src/index.ts';
+
+import { CaixaDatabase } from '../services/caixa-service/src/db/caixaDatabase.ts';
+import { CaixaDurableBrokerClient } from '../services/caixa-service/src/infra/brokerClient.ts';
+import { CaixaService } from '../services/caixa-service/src/caixaService.ts';
+import { createCaixaApp } from '../services/caixa-service/src/index.ts';
+
+import { EscalaDatabase } from '../services/escala-service/src/db/escalaDatabase.ts';
+import { EscalaDurableBrokerClient } from '../services/escala-service/src/infra/brokerClient.ts';
+import { EscalaService } from '../services/escala-service/src/escalaService.ts';
+import { createEscalaApp } from '../services/escala-service/src/index.ts';
+
+import { ReservasDatabase } from '../services/reservas-service/src/db/reservasDatabase.ts';
+import { ReservasDurableBrokerClient } from '../services/reservas-service/src/infra/brokerClient.ts';
+import { ReservasService } from '../services/reservas-service/src/reservasService.ts';
+import { createReservasApp } from '../services/reservas-service/src/index.ts';
+
+import { RhDatabase } from '../services/rh-service/src/db/rhDatabase.ts';
+import { RhDurableBrokerClient } from '../services/rh-service/src/infra/brokerClient.ts';
+import { RhService } from '../services/rh-service/src/rhService.ts';
+import { createRhApp } from '../services/rh-service/src/index.ts';
+
+import { GovernancaDatabase } from '../services/governanca-service/src/db/governancaDatabase.ts';
+import { GovernancaDurableBrokerClient } from '../services/governanca-service/src/infra/brokerClient.ts';
+import { GovernancaService } from '../services/governanca-service/src/governancaService.ts';
+import { createGovernancaApp } from '../services/governanca-service/src/index.ts';
+
+import { FiscalDatabase } from '../services/fiscal-service/src/db/fiscalDatabase.ts';
+import { FiscalDurableBrokerClient } from '../services/fiscal-service/src/infra/brokerClient.ts';
+import { FiscalService } from '../services/fiscal-service/src/fiscalService.ts';
+import { createFiscalApp } from '../services/fiscal-service/src/index.ts';
+
+import { AgendamentoDatabase } from '../services/agendamento-service/src/db/agendamentoDatabase.ts';
+import { AgendamentoDurableBrokerClient } from '../services/agendamento-service/src/infra/brokerClient.ts';
+import { AgendamentoService } from '../services/agendamento-service/src/agendamentoService.ts';
+import { createAgendamentoApp } from '../services/agendamento-service/src/index.ts';
+
+import { TalentosDatabase } from '../services/talentos-service/src/db/talentosDatabase.ts';
+import { TalentosDurableBrokerClient } from '../services/talentos-service/src/infra/brokerClient.ts';
+import { TalentosService } from '../services/talentos-service/src/talentosService.ts';
+import { createTalentosApp } from '../services/talentos-service/src/index.ts';
+
+import { ParceirosDatabase } from '../services/parceiros-service/src/db/parceirosDatabase.ts';
+import { ParceirosDurableBrokerClient } from '../services/parceiros-service/src/infra/brokerClient.ts';
+import { ParceirosService } from '../services/parceiros-service/src/parceirosService.ts';
+import { createParceirosApp } from '../services/parceiros-service/src/index.ts';
+
+const ROOT_DIR = process.cwd();
+
+function rawHttpGet(port: number, rawPath: string): Promise<{ status: number; headers: http.IncomingHttpHeaders }> {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        host: '127.0.0.1',
+        port,
+        method: 'GET',
+        path: rawPath
+      },
+      (res) => {
+        res.resume();
+        res.on('end', () => resolve({ status: res.statusCode || 0, headers: res.headers }));
+      }
+    );
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+test('1. Bloqueio de .env, .env.* e *.pfx no .dockerignore raiz e em todos os services/*', () => {
+  const servicesDir = path.join(ROOT_DIR, 'services');
+  const serviceFolders = fs
+    .readdirSync(servicesDir, { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => d.name);
+
+  assert.ok(serviceFolders.length >= 11, 'Deve validar todos os microsservicos em services/*');
+
+  const dockerignorePaths = [
+    path.join(ROOT_DIR, '.dockerignore'),
+    ...serviceFolders.map((name) => path.join(servicesDir, name, '.dockerignore'))
+  ];
+
+  for (const filePath of dockerignorePaths) {
+    assert.ok(fs.existsSync(filePath), `.dockerignore obrigatorio ausente em ${filePath}`);
+    const content = fs.readFileSync(filePath, 'utf-8');
+    assert.match(content, /(^|\n)\.env(\n|$)/, `.env deve estar listado em ${filePath}`);
+    assert.match(content, /(^|\n)\.env\.\*(\n|$)/, `.env.* deve estar listado em ${filePath}`);
+    assert.match(content, /(^|\n)\*\.pfx(\n|$)/, `*.pfx deve estar listado em ${filePath}`);
+  }
+});
+
+test('2. Deteccao de caminhos ocultos, URL-encoded, double-encoded e certificados (.pfx)', () => {
+  const blockedPayloads = [
+    '/.env',
+    '/.env.production',
+    '/.ENV',
+    '/%2eenv',
+    '/%252eenv',
+    '/.git/config',
+    '/.git/HEAD',
+    '/%2egit/config',
+    '/api/.env',
+    '/static/.htaccess',
+    '/certificado.pfx',
+    '/fiscal/a1.PFX',
+    '/..%2f.env',
+    '/.DS_Store',
+    '/%E0%A4%A'
+  ];
+
+  for (const payload of blockedPayloads) {
+    assert.equal(
+      isBlockedHiddenOrSensitivePath(payload),
+      true,
+      `Payload malicioso deveria ser bloqueado: ${payload}`
+    );
+  }
+
+  assert.equal(isBlockedHiddenOrSensitivePath('/health'), false);
+  assert.equal(isBlockedHiddenOrSensitivePath('/api/v1/status'), false);
+  assert.equal(isBlockedHiddenOrSensitivePath('/node_modules/.vite/deps/react.js', { allowViteDevDeps: true }), false);
+  assert.equal(isBlockedHiddenOrSensitivePath('/node_modules/.vite/deps/react.js', { allowViteDevDeps: false }), true);
+  assert.equal(isBlockedHiddenOrSensitivePath('/node_modules/.vite/../../.env', { allowViteDevDeps: true }), true);
+});
+
+test('3. Middleware HTTP de primeira linha + ocultacao de X-Powered-By em server.ts e em todos os 11 microsservicos', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'urutau-hardening-http-'));
+  const brokerDir = path.join(tmpDir, 'broker');
+
+  const apps: Array<{ name: string; app: any }> = [
+    { name: 'web-shell (server.ts)', app: webShellApp },
+    {
+      name: 'pdv-service',
+      app: createPdvApp(new PdvService(new PdvDatabase(path.join(tmpDir, 'pdv.json')), new PdvDurableBrokerClient(brokerDir, 50)))
+    },
+    {
+      name: 'estoque-service',
+      app: createEstoqueApp(new EstoqueService(new EstoqueDatabase(path.join(tmpDir, 'est.json')), new EstoqueDurableBrokerClient(brokerDir, 50)))
+    },
+    {
+      name: 'caixa-service',
+      app: createCaixaApp(new CaixaService(new CaixaDatabase(path.join(tmpDir, 'cx.json')), new CaixaDurableBrokerClient(brokerDir, 50)))
+    },
+    {
+      name: 'escala-service',
+      app: createEscalaApp(new EscalaService(new EscalaDatabase(path.join(tmpDir, 'esc.json')), new EscalaDurableBrokerClient(brokerDir, 50)))
+    },
+    {
+      name: 'reservas-service',
+      app: createReservasApp(new ReservasService(new ReservasDatabase(path.join(tmpDir, 'res.json')), new ReservasDurableBrokerClient(brokerDir, 50)))
+    },
+    {
+      name: 'rh-service',
+      app: createRhApp(new RhService(new RhDatabase(path.join(tmpDir, 'rh.json')), new RhDurableBrokerClient(brokerDir, 50)))
+    },
+    {
+      name: 'governanca-service',
+      app: createGovernancaApp(new GovernancaService(new GovernancaDatabase(path.join(tmpDir, 'gov.json')), new GovernancaDurableBrokerClient(brokerDir, 50)))
+    },
+    {
+      name: 'fiscal-service',
+      app: createFiscalApp(new FiscalService(new FiscalDatabase(path.join(tmpDir, 'fis.json')), new FiscalDurableBrokerClient(brokerDir, 50)))
+    },
+    {
+      name: 'agendamento-service',
+      app: createAgendamentoApp(new AgendamentoService(new AgendamentoDatabase(path.join(tmpDir, 'agd.json')), new AgendamentoDurableBrokerClient(brokerDir, 50)))
+    },
+    {
+      name: 'talentos-service',
+      app: createTalentosApp(new TalentosService(new TalentosDatabase(path.join(tmpDir, 'tal.json')), new TalentosDurableBrokerClient(brokerDir, 50)))
+    },
+    {
+      name: 'parceiros-service',
+      app: createParceirosApp(new ParceirosService(new ParceirosDatabase(path.join(tmpDir, 'par.json')), new ParceirosDurableBrokerClient(brokerDir, 50)))
+    }
+  ];
+
+  const probePaths = ['/.env', '/.env.local', '/%2eenv', '/.git/config', '/api/.hidden', '/cert.pfx'];
+
+  try {
+    for (const entry of apps) {
+      const server = await new Promise<http.Server>((resolve) => {
+        const s = entry.app.listen(0, '127.0.0.1', () => resolve(s));
+      });
+      const address = server.address();
+      assert.ok(address && typeof address === 'object');
+      const port = address.port;
+
+      try {
+        const healthRes = await rawHttpGet(port, '/health');
+        assert.equal(healthRes.status, 200, `${entry.name} /health deve responder 200`);
+        assert.equal(
+          healthRes.headers['x-powered-by'],
+          undefined,
+          `${entry.name} nao pode expor cabecalho X-Powered-By`
+        );
+
+        for (const probe of probePaths) {
+          const res = await rawHttpGet(port, probe);
+          assert.equal(res.status, 403, `${entry.name} deve rejeitar ${probe} com HTTP 403`);
+          assert.equal(
+            res.headers['x-powered-by'],
+            undefined,
+            `${entry.name} nao pode expor X-Powered-By na resposta bloqueada (${probe})`
+          );
+        }
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('4. Isolamento de portas no docker-compose.microservices.yml e hardening do script UFW/Docker/SSH/Fail2ban', () => {
+  const compose = fs.readFileSync(path.join(ROOT_DIR, 'docker-compose.microservices.yml'), 'utf-8');
+  assert.doesNotMatch(compose, /^\s*ports\s*:/m, 'docker-compose.microservices.yml nao deve publicar portas em 0.0.0.0');
+  assert.match(compose, /^\s*expose\s*:/m, 'docker-compose.microservices.yml deve declarar expose: na rede interna');
+  assert.match(compose, /internal:\s*true/, 'Rede interna deve ser marcada como internal: true');
+  assert.doesNotMatch(compose, /troque_esta_senha_segura/, 'Nao pode manter senha padrao fraca no compose');
+
+  const scriptPath = path.join(ROOT_DIR, 'scripts/vps-hardening-ssh-ufw.sh');
+  const script = fs.readFileSync(scriptPath, 'utf-8');
+
+  // Valida sintaxe bash sem executar comandos destrutivos no host
+  execFileSync('bash', ['-n', scriptPath]);
+
+  assert.match(script, /ufw default deny incoming/);
+  assert.match(script, /ufw default allow outgoing/);
+  assert.match(script, /ufw allow 80\/tcp/);
+  assert.match(script, /ufw allow 443\/tcp/);
+  assert.match(script, /DOCKER-USER/);
+  assert.match(script, /\/etc\/ufw\/after\.rules/);
+  assert.match(script, /PasswordAuthentication no/);
+  assert.match(script, /PermitRootLogin prohibit-password/);
+  assert.match(script, /PubkeyAuthentication yes/);
+  assert.match(script, /authorized_keys/);
+  assert.match(script, /fail2ban/);
+});

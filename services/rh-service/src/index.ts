@@ -3,6 +3,7 @@ import express from 'express';
 import { RhDatabase } from './db/rhDatabase.ts';
 import { RhDurableBrokerClient } from './infra/brokerClient.ts';
 import { RhService } from './rhService.ts';
+import { applyHttpSecurityHardening } from '../../../packages/shared-events/src/httpHardening.ts';
 
 const PORT = Number(process.env.RH_PORT || 4006);
 const DB_PATH = process.env.RH_DB_PATH || path.resolve(process.cwd(), 'data/rh-service.db.json');
@@ -10,6 +11,7 @@ const BROKER_DIR = process.env.EVENT_BROKER_DIR || path.resolve(process.cwd(), '
 
 export function createRhApp(service: RhService) {
   const app = express();
+  applyHttpSecurityHardening(app);
   app.use(express.json({ limit: '2mb' }));
 
   // Regra Inegociavel (Art. 1o): Bloqueio absoluto de DELETE fisico

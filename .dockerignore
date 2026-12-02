@@ -1,6 +1,18 @@
+# Dependencias e builds locais
 node_modules
+**/node_modules
 dist
+**/dist
+
+# Controle de versao e metadados ocultos
 .git
+**/.git
+.gitignore
+**/.gitignore
+.DS_Store
+**/.DS_Store
+
+# Arquivos exclusivos de desenvolvimento / AI Studio
 .aistudio
 **/.aistudio
 **/.tempmediaStorage
@@ -9,15 +21,32 @@ metadata.json
 bun.lock
 bun.lockb
 tests
+
+# Segredos, variaveis de ambiente e certificados digitais (NUNCA incluir em imagens Docker)
+.env
+.env.*
+**/.env
+**/.env.*
+*.pfx
+**/*.pfx
+*.p12
+**/*.p12
+*.pem
+**/*.pem
+*.key
+**/*.key
+.urutau_instance_keys.json
+**/.urutau_instance_keys.json
+
+# Dados de runtime, bancos locais, backups e logs
 data
+**/data
 backups
 uploads
 urutau_db.json*
+*.db
+*.sqlite
+*.sqlite3
 *.bak
 *.log
 *.tmp
-.env
-.env.local
-.env.*
-!.env.example
-.urutau_instance_keys.json

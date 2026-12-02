@@ -3,6 +3,7 @@ import express from 'express';
 import { EstoqueDatabase } from './db/estoqueDatabase.ts';
 import { EstoqueDurableBrokerClient } from './infra/brokerClient.ts';
 import { EstoqueService } from './estoqueService.ts';
+import { applyHttpSecurityHardening } from '../../../packages/shared-events/src/httpHardening.ts';
 
 const PORT = Number(process.env.ESTOQUE_PORT || 4002);
 const DB_PATH = process.env.ESTOQUE_DB_PATH || path.resolve(process.cwd(), 'data/estoque-service.db.json');
@@ -10,7 +11,20 @@ const BROKER_DIR = process.env.EVENT_BROKER_DIR || path.resolve(process.cwd(), '
 
 export function createEstoqueApp(service: EstoqueService) {
   const app = express();
-  app.use(express.json());
+  applyHttpSecurityHardening(app);
+  app.use(express.json({ limit: '2mb' }));
+
+  // Regra Inegociavel (Art. 1o): Bloqueio absoluto de DELETE fisico
+  app.use((req, res, next) => {
+    if (req.method.toUpperCase() === 'DELETE') {
+      return res.status(405).json({
+        ok: false,
+        codigo: 'DELETE_FISICO_PROIBIDO',
+        erro: 'Exclusao fisica bloqueada (Art. 1o). Utilize arquivamento legal.'
+      });
+    }
+    return next();
+  });
 
   app.get('/health', (_req, res) => {
     res.json({ service: 'estoque-service', status: 'ok', timestamp: new Date().toISOString() });

@@ -12,7 +12,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
-    "test": "NODE_ENV=test tsx --test tests/storagePathResolver.test.ts tests/bootLogger.test.ts tests/envValidator.test.ts tests/healthMonitor.test.ts tests/postgresEngineDeadlock.test.ts tests/event-driven-resilience.test.ts tests/caixaEscalaMicroservices.test.ts tests/decentralized-microservices-isolation.test.ts tests/fiscalMicroservice.test.ts tests/adaptiveEcosystemAndTalentos.test.ts"
+    "test": "NODE_ENV=test tsx --test tests/storagePathResolver.test.ts tests/bootLogger.test.ts tests/envValidator.test.ts tests/healthMonitor.test.ts tests/postgresEngineDeadlock.test.ts tests/event-driven-resilience.test.ts tests/caixaEscalaMicroservices.test.ts tests/decentralized-microservices-isolation.test.ts tests/fiscalMicroservice.test.ts tests/adaptiveEcosystemAndTalentos.test.ts tests/devsecopsHardening.test.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",

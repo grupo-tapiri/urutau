@@ -8,7 +8,7 @@ COPY services/parceiros-service/package.json /app/services/parceiros-service/pac
 WORKDIR /app/services/parceiros-service
 RUN npm install --omit=dev || true
 
-COPY services/parceiros-service /app/services/parceiros-service
+COPY services/parceiros-service/src /app/services/parceiros-service/src
 
 ENV NODE_ENV=production
 ENV PARCEIROS_PORT=4011

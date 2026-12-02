@@ -8,7 +8,7 @@ COPY services/talentos-service/package.json /app/services/talentos-service/packa
 WORKDIR /app/services/talentos-service
 RUN npm install --omit=dev || true
 
-COPY services/talentos-service /app/services/talentos-service
+COPY services/talentos-service/src /app/services/talentos-service/src
 
 ENV NODE_ENV=production
 ENV TALENTOS_PORT=4010

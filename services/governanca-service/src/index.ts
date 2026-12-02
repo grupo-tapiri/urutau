@@ -3,6 +3,7 @@ import express from 'express';
 import { GovernancaDatabase } from './db/governancaDatabase.ts';
 import { GovernancaDurableBrokerClient } from './infra/brokerClient.ts';
 import { GovernancaService } from './governancaService.ts';
+import { applyHttpSecurityHardening } from '../../../packages/shared-events/src/httpHardening.ts';
 
 const PORT = Number(process.env.GOVERNANCA_PORT || 4007);
 const DB_PATH =
@@ -11,6 +12,7 @@ const BROKER_DIR = process.env.EVENT_BROKER_DIR || path.resolve(process.cwd(), '
 
 export function createGovernancaApp(service: GovernancaService) {
   const app = express();
+  applyHttpSecurityHardening(app);
   app.use(express.json({ limit: '2mb' }));
 
   // Regra Inegociavel (Art. 1o e Art. 20o): Bloqueio absoluto de DELETE fisico e mutacao de auditoria

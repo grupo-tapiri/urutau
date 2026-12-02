@@ -3,6 +3,7 @@ import express from 'express';
 import { TalentosDatabase } from './db/talentosDatabase.ts';
 import { TalentosDurableBrokerClient } from './infra/brokerClient.ts';
 import { TalentosService } from './talentosService.ts';
+import { applyHttpSecurityHardening } from '../../../packages/shared-events/src/httpHardening.ts';
 
 const PORT = Number(process.env.TALENTOS_PORT || 4010);
 const DB_PATH =
@@ -12,6 +13,7 @@ const BROKER_DIR =
 
 export function createTalentosApp(service: TalentosService) {
   const app = express();
+  applyHttpSecurityHardening(app);
   app.use(express.json({ limit: '2mb' }));
 
   // Art. 1o: Bloqueio absoluto de DELETE fisico

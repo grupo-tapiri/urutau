@@ -2,6 +2,7 @@ import 'dotenv/config';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type Request, type Response } from 'express';
+import { applyHttpSecurityHardening } from './packages/shared-events/src/httpHardening.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -22,7 +23,10 @@ const __dirname = path.dirname(__filename);
  *  - governanca-service (:4007)
  */
 export const app = express();
-app.disable('x-powered-by');
+// Blindagem HTTP na primeira linha: oculta X-Powered-By e bloqueia /.env, /.git, dotfiles e .pfx
+applyHttpSecurityHardening(app, {
+  allowViteDevDeps: process.env.NODE_ENV !== 'production'
+});
 
 app.get('/health', (_req: Request, res: Response) => {
   res.json({
@@ -69,7 +73,7 @@ export async function startWebShell(): Promise<void> {
     });
   } else {
     const distPath = path.join(__dirname, 'dist');
-    app.use(express.static(distPath));
+    app.use(express.static(distPath, { dotfiles: 'deny' }));
     app.get('*', (_req: Request, res: Response) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });

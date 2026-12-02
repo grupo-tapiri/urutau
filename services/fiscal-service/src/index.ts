@@ -14,6 +14,7 @@ import type {
 import { FiscalDatabase } from './db/fiscalDatabase.ts';
 import { FiscalDurableBrokerClient } from './infra/brokerClient.ts';
 import { FiscalService } from './fiscalService.ts';
+import { applyHttpSecurityHardening } from '../../../packages/shared-events/src/httpHardening.ts';
 
 const PORT = Number(process.env.FISCAL_PORT || 4008);
 const DB_PATH =
@@ -130,6 +131,7 @@ function parseProviderConfig(raw: unknown): FiscalProviderConfig | undefined {
 
 export function createFiscalApp(service: FiscalService) {
   const app = express();
+  applyHttpSecurityHardening(app);
   app.use(express.json({ limit: '2mb' }));
 
   // Regra Inegociavel (Art. 1o): Bloqueio absoluto de DELETE fisico

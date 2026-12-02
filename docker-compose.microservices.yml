@@ -1,10 +1,31 @@
+# ==============================================================================
+# URUTAU ERP — ORQUESTRACAO DE MICROSSERVICOS ISOLADOS (ZERO EXPOSICAO 0.0.0.0)
+#
+# Regras de Isolamento de Rede:
+# - Nenhum banco de dados, Message Broker (RabbitMQ) ou microsservico interno
+#   publica `ports:` em `0.0.0.0`.
+# - Todos os servicos usam exclusivamente `expose:` dentro da rede interna Docker
+#   (`urutau_internal`), recebendo trafego externo apenas via Proxy Reverso
+#   (Traefik / Easypanel) nas portas 80 e 443.
+# - Caso precise depurar um servico no host local, use estritamente loopback:
+#   `127.0.0.1:PORTA:PORTA` (nunca `PORTA:PORTA` ou `0.0.0.0:PORTA:PORTA`).
+# ==============================================================================
+
 services:
   rabbitmq:
     image: rabbitmq:3-management-alpine
     restart: unless-stopped
+    # Somente acessivel na rede interna Docker (zero publicacao em 0.0.0.0)
+    expose:
+      - "5672"
+      - "15672"
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-urutau}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-troque_esta_senha_segura}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:?Defina RABBITMQ_PASS no arquivo .env antes de subir o cluster}
+    networks:
+      - urutau_internal
+    security_opt:
+      - no-new-privileges:true
     logging:
       driver: json-file
       options:
@@ -21,12 +42,20 @@ services:
       context: .
       dockerfile: services/pdv-service/Dockerfile
     restart: unless-stopped
+    expose:
+      - "4001"
     environment:
       NODE_ENV: production
       PDV_PORT: 4001
-      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:-troque_esta_senha_segura}@rabbitmq:5672
+      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:?Defina RABBITMQ_PASS}@rabbitmq:5672
     volumes:
       - pdv_data:/app/data
+    networks:
+      - urutau_internal
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     logging:
       driver: json-file
       options:
@@ -43,12 +72,20 @@ services:
       context: .
       dockerfile: services/estoque-service/Dockerfile
     restart: unless-stopped
+    expose:
+      - "4002"
     environment:
       NODE_ENV: production
       ESTOQUE_PORT: 4002
-      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:-troque_esta_senha_segura}@rabbitmq:5672
+      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:?Defina RABBITMQ_PASS}@rabbitmq:5672
     volumes:
       - estoque_data:/app/data
+    networks:
+      - urutau_internal
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     logging:
       driver: json-file
       options:
@@ -65,14 +102,22 @@ services:
       context: .
       dockerfile: services/caixa-service/Dockerfile
     restart: unless-stopped
+    expose:
+      - "4003"
     environment:
       NODE_ENV: production
       CAIXA_PORT: 4003
       CAIXA_DB_PATH: /app/data/caixa-service.db.json
       EVENT_BROKER_DIR: /app/data/event-broker
-      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:-troque_esta_senha_segura}@rabbitmq:5672
+      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:?Defina RABBITMQ_PASS}@rabbitmq:5672
     volumes:
       - caixa_data:/app/data
+    networks:
+      - urutau_internal
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     logging:
       driver: json-file
       options:
@@ -89,14 +134,22 @@ services:
       context: .
       dockerfile: services/escala-service/Dockerfile
     restart: unless-stopped
+    expose:
+      - "4004"
     environment:
       NODE_ENV: production
       ESCALA_PORT: 4004
       ESCALA_DB_PATH: /app/data/escala-service.db.json
       EVENT_BROKER_DIR: /app/data/event-broker
-      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:-troque_esta_senha_segura}@rabbitmq:5672
+      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:?Defina RABBITMQ_PASS}@rabbitmq:5672
     volumes:
       - escala_data:/app/data
+    networks:
+      - urutau_internal
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     logging:
       driver: json-file
       options:
@@ -113,14 +166,22 @@ services:
       context: .
       dockerfile: services/reservas-service/Dockerfile
     restart: unless-stopped
+    expose:
+      - "4005"
     environment:
       NODE_ENV: production
       RESERVAS_PORT: 4005
       RESERVAS_DB_PATH: /app/data/reservas-service.db.json
       EVENT_BROKER_DIR: /app/data/event-broker
-      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:-troque_esta_senha_segura}@rabbitmq:5672
+      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:?Defina RABBITMQ_PASS}@rabbitmq:5672
     volumes:
       - reservas_data:/app/data
+    networks:
+      - urutau_internal
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     logging:
       driver: json-file
       options:
@@ -137,14 +198,22 @@ services:
       context: .
       dockerfile: services/rh-service/Dockerfile
     restart: unless-stopped
+    expose:
+      - "4006"
     environment:
       NODE_ENV: production
       RH_PORT: 4006
       RH_DB_PATH: /app/data/rh-service.db.json
       EVENT_BROKER_DIR: /app/data/event-broker
-      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:-troque_esta_senha_segura}@rabbitmq:5672
+      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:?Defina RABBITMQ_PASS}@rabbitmq:5672
     volumes:
       - rh_data:/app/data
+    networks:
+      - urutau_internal
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     logging:
       driver: json-file
       options:
@@ -161,14 +230,22 @@ services:
       context: .
       dockerfile: services/governanca-service/Dockerfile
     restart: unless-stopped
+    expose:
+      - "4007"
     environment:
       NODE_ENV: production
       GOVERNANCA_PORT: 4007
       GOVERNANCA_DB_PATH: /app/data/governanca-service.db.json
       EVENT_BROKER_DIR: /app/data/event-broker
-      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:-troque_esta_senha_segura}@rabbitmq:5672
+      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:?Defina RABBITMQ_PASS}@rabbitmq:5672
     volumes:
       - governanca_data:/app/data
+    networks:
+      - urutau_internal
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     logging:
       driver: json-file
       options:
@@ -185,6 +262,8 @@ services:
       context: .
       dockerfile: services/fiscal-service/Dockerfile
     restart: unless-stopped
+    expose:
+      - "4008"
     environment:
       NODE_ENV: production
       FISCAL_PORT: 4008
@@ -196,9 +275,16 @@ services:
       FISCAL_FOCUS_NFE_TOKEN: ${FISCAL_FOCUS_NFE_TOKEN:-}
       FISCAL_PLUGNOTAS_TOKEN: ${FISCAL_PLUGNOTAS_TOKEN:-}
       FISCAL_ENOTAS_TOKEN: ${FISCAL_ENOTAS_TOKEN:-}
-      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:-troque_esta_senha_segura}@rabbitmq:5672
+      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:?Defina RABBITMQ_PASS}@rabbitmq:5672
     volumes:
       - fiscal_data:/app/data
+    networks:
+      - urutau_internal
+      - urutau_egress
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     logging:
       driver: json-file
       options:
@@ -215,14 +301,22 @@ services:
       context: .
       dockerfile: services/agendamento-service/Dockerfile
     restart: unless-stopped
+    expose:
+      - "4009"
     environment:
       NODE_ENV: production
       AGENDAMENTO_PORT: 4009
       AGENDAMENTO_DB_PATH: /app/data/agendamento-service.db.json
       EVENT_BROKER_DIR: /app/data/event-broker
-      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:-troque_esta_senha_segura}@rabbitmq:5672
+      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:?Defina RABBITMQ_PASS}@rabbitmq:5672
     volumes:
       - agendamento_data:/app/data
+    networks:
+      - urutau_internal
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     logging:
       driver: json-file
       options:
@@ -239,14 +333,22 @@ services:
       context: .
       dockerfile: services/talentos-service/Dockerfile
     restart: unless-stopped
+    expose:
+      - "4010"
     environment:
       NODE_ENV: production
       TALENTOS_PORT: 4010
       TALENTOS_DB_PATH: /app/data/talentos-service.db.json
       EVENT_BROKER_DIR: /app/data/event-broker
-      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:-troque_esta_senha_segura}@rabbitmq:5672
+      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:?Defina RABBITMQ_PASS}@rabbitmq:5672
     volumes:
       - talentos_data:/app/data
+    networks:
+      - urutau_internal
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     logging:
       driver: json-file
       options:
@@ -263,14 +365,22 @@ services:
       context: .
       dockerfile: services/parceiros-service/Dockerfile
     restart: unless-stopped
+    expose:
+      - "4011"
     environment:
       NODE_ENV: production
       PARCEIROS_PORT: 4011
       PARCEIROS_DB_PATH: /app/data/parceiros-service.db.json
       EVENT_BROKER_DIR: /app/data/event-broker
-      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:-troque_esta_senha_segura}@rabbitmq:5672
+      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:?Defina RABBITMQ_PASS}@rabbitmq:5672
     volumes:
       - parceiros_data:/app/data
+    networks:
+      - urutau_internal
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     logging:
       driver: json-file
       options:
@@ -281,6 +391,15 @@ services:
         limits:
           cpus: "0.50"
           memory: 256M
+
+networks:
+  # Rede isolada sem roteamento direto a Internet (apenas trafego interno entre servicos e proxy reverso)
+  urutau_internal:
+    driver: bridge
+    internal: true
+  # Rede de saida HTTPS dedicada exclusivamente a servicos que consomem APIs fiscais em nuvem (Focus/PlugNotas/eNotas)
+  urutau_egress:
+    driver: bridge
 
 volumes:
   pdv_data:

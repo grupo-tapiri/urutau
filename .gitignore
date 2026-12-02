@@ -7,9 +7,14 @@ coverage/
 *.log
 *.tmp
 
-# Variáveis de ambiente locais
+# Variáveis de ambiente locais e certificados/chaves privadas
+.env
 .env*
 !.env.example
+*.pfx
+*.p12
+*.pem
+*.key
 
 # Google AI Studio (nunca subir para o GitHub)
 .aistudio/

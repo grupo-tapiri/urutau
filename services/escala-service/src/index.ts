@@ -3,6 +3,7 @@ import express from 'express';
 import { EscalaDatabase } from './db/escalaDatabase.ts';
 import { EscalaDurableBrokerClient } from './infra/brokerClient.ts';
 import { EscalaService } from './escalaService.ts';
+import { applyHttpSecurityHardening } from '../../../packages/shared-events/src/httpHardening.ts';
 
 const PORT = Number(process.env.ESCALA_PORT || 4004);
 const DB_PATH = process.env.ESCALA_DB_PATH || path.resolve(process.cwd(), 'data/escala-service.db.json');
@@ -10,6 +11,7 @@ const BROKER_DIR = process.env.EVENT_BROKER_DIR || path.resolve(process.cwd(), '
 
 export function createEscalaApp(service: EscalaService) {
   const app = express();
+  applyHttpSecurityHardening(app);
   app.use(express.json({ limit: '2mb' }));
 
   // Regra Inegociavel (Art. 1o): Bloqueio absoluto de DELETE fisico
