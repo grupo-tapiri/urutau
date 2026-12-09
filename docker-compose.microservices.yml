@@ -227,8 +227,8 @@ services:
 
   governanca-service:
     build:
-      context: .
-      dockerfile: services/governanca-service/Dockerfile
+      context: ./services/governanca-service
+      dockerfile: Dockerfile
     restart: unless-stopped
     expose:
       - "4007"

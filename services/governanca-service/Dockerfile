@@ -1,24 +1,20 @@
 # ==============================================================================
 # URUTAU ERP — MICROSSERVICO AUTONOMO DE GOVERNANCA & AUDITORIA (governanca-service)
-# Build a partir da raiz do monorepo: docker build -f services/governanca-service/Dockerfile .
+# Build a partir da propria diretoria: docker build services/governanca-service
 # ==============================================================================
 FROM node:22-alpine
 
 WORKDIR /app
 
-# Copia apenas os contratos puros de eventos (zero acoplamento com outros servicos)
-COPY packages/shared-events ./packages/shared-events
-
 # Copia e instala dependencias exclusivamente do governanca-service
-COPY services/governanca-service/package*.json ./services/governanca-service/
-RUN cd services/governanca-service && npm install --no-audit --no-fund
+COPY package*.json ./
+RUN npm install --no-audit --no-fund
 
-COPY services/governanca-service/src ./services/governanca-service/src
+COPY src ./src
 
 RUN mkdir -p /app/data && chown -R node:node /app
 
 USER node
-WORKDIR /app/services/governanca-service
 
 ENV NODE_ENV=production
 ENV GOVERNANCA_PORT=4007

@@ -3,7 +3,7 @@ import express from 'express';
 import { GovernancaDatabase } from './db/governancaDatabase.ts';
 import { GovernancaDurableBrokerClient } from './infra/brokerClient.ts';
 import { GovernancaService } from './governancaService.ts';
-import { applyHttpSecurityHardening } from '../../../packages/shared-events/src/httpHardening.ts';
+import { applyHttpSecurityHardening } from './infra/httpHardening.ts';
 
 const PORT = Number(process.env.GOVERNANCA_PORT || 4007);
 const DB_PATH =
