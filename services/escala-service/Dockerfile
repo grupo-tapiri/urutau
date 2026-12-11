@@ -1,24 +1,20 @@
 # ==============================================================================
 # URUTAU ERP — MICROSSERVICO AUTONOMO DE ESCALAS & TURNOS (escala-service)
-# Build a partir da raiz do monorepo: docker build -f services/escala-service/Dockerfile .
+# Build a partir da propria diretoria: docker build services/escala-service
 # ==============================================================================
 FROM node:22-alpine
 
 WORKDIR /app
 
-# Copia apenas os contratos puros de eventos (zero acoplamento com outros servicos)
-COPY packages/shared-events ./packages/shared-events
-
 # Copia e instala dependencias exclusivamente do escala-service
-COPY services/escala-service/package*.json ./services/escala-service/
-RUN cd services/escala-service && npm install --no-audit --no-fund
+COPY package*.json ./
+RUN npm install --no-audit --no-fund
 
-COPY services/escala-service/src ./services/escala-service/src
+COPY src ./src
 
 RUN mkdir -p /app/data && chown -R node:node /app
 
 USER node
-WORKDIR /app/services/escala-service
 
 ENV NODE_ENV=production
 ENV ESCALA_PORT=4004

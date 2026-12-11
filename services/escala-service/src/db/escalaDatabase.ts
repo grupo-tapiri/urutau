@@ -3,7 +3,7 @@ import path from 'node:path';
 import type {
   EscalaMovementType,
   ShadowAccountStatus
-} from '../../../../packages/shared-events/src/index.ts';
+} from '../contracts/events.ts';
 
 export function normalizeEscalaCpfDigits(raw: unknown): string {
   return String(raw || '').replace(/\D/g, '');

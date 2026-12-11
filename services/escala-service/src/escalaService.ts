@@ -3,7 +3,7 @@ import type {
   DomainEvent,
   DurableBrokerPort,
   EscalaMovementType
-} from '../../../packages/shared-events/src/index.ts';
+} from './contracts/events.ts';
 import {
   EscalaDatabase,
   normalizeEscalaCpfDigits,

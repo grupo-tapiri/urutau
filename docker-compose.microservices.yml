@@ -131,8 +131,8 @@ services:
 
   escala-service:
     build:
-      context: .
-      dockerfile: services/escala-service/Dockerfile
+      context: ./services/escala-service
+      dockerfile: Dockerfile
     restart: unless-stopped
     expose:
       - "4004"

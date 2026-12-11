@@ -3,7 +3,7 @@ import express from 'express';
 import { EscalaDatabase } from './db/escalaDatabase.ts';
 import { EscalaDurableBrokerClient } from './infra/brokerClient.ts';
 import { EscalaService } from './escalaService.ts';
-import { applyHttpSecurityHardening } from '../../../packages/shared-events/src/httpHardening.ts';
+import { applyHttpSecurityHardening } from './infra/httpHardening.ts';
 
 const PORT = Number(process.env.ESCALA_PORT || 4004);
 const DB_PATH = process.env.ESCALA_DB_PATH || path.resolve(process.cwd(), 'data/escala-service.db.json');
