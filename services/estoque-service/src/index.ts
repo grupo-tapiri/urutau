@@ -3,7 +3,7 @@ import express from 'express';
 import { EstoqueDatabase } from './db/estoqueDatabase.ts';
 import { EstoqueDurableBrokerClient } from './infra/brokerClient.ts';
 import { EstoqueService } from './estoqueService.ts';
-import { applyHttpSecurityHardening } from '../../../packages/shared-events/src/httpHardening.ts';
+import { applyHttpSecurityHardening } from './infra/httpHardening.ts';
 
 const PORT = Number(process.env.ESTOQUE_PORT || 4002);
 const DB_PATH = process.env.ESTOQUE_DB_PATH || path.resolve(process.cwd(), 'data/estoque-service.db.json');

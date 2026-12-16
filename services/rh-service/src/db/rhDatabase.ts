@@ -4,7 +4,7 @@ import type {
   AdaptiveModuleId,
   ShadowAccountStatus,
   WorkerContractType
-} from '../../../../packages/shared-events/src/index.ts';
+} from '.././contracts/events.ts';
 
 export function normalizeRhCpfDigits(raw: unknown): string {
   return String(raw || '').replace(/\D/g, '');

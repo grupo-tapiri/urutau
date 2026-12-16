@@ -9,7 +9,7 @@ import type {
   FiscalProviderType,
   ServiceName,
   WorkerContractType
-} from '../../../../packages/shared-events/src/index.ts';
+} from '.././contracts/events.ts';
 
 export interface GovernancaAuditLogRecord {
   id: string;

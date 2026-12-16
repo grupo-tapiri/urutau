@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import type {
   DomainEvent,
   DurableBrokerPort
-} from '../../../packages/shared-events/src/index.ts';
+} from './contracts/events.ts';
 import {
   TalentosDatabase,
   normalizeCpfDigits,

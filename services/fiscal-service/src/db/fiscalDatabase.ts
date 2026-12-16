@@ -8,7 +8,7 @@ import type {
   FiscalNotaStatusInterno,
   FiscalProviderType,
   LoteFiscalNotaResultado
-} from '../../../../packages/shared-events/src/index.ts';
+} from '.././contracts/events.ts';
 
 export interface NotaFiscalRecord {
   id: string;

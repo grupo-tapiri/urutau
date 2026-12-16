@@ -64,6 +64,11 @@ import { ParceirosDurableBrokerClient } from '../services/parceiros-service/src/
 import { ParceirosService } from '../services/parceiros-service/src/parceirosService.ts';
 import { createParceirosApp } from '../services/parceiros-service/src/index.ts';
 
+import { ComprasDatabase } from '../services/compras-service/src/db/comprasDatabase.ts';
+import { ComprasDurableBrokerClient } from '../services/compras-service/src/infra/brokerClient.ts';
+import { ComprasService } from '../services/compras-service/src/comprasService.ts';
+import { createComprasApp } from '../services/compras-service/src/index.ts';
+
 const ROOT_DIR = process.cwd();
 
 function rawHttpGet(port: number, rawPath: string): Promise<{ status: number; headers: http.IncomingHttpHeaders }> {
@@ -92,7 +97,7 @@ test('1. Bloqueio de .env, .env.* e *.pfx no .dockerignore raiz e em todos os se
     .filter((d) => d.isDirectory())
     .map((d) => d.name);
 
-  assert.ok(serviceFolders.length >= 11, 'Deve validar todos os microsservicos em services/*');
+  assert.ok(serviceFolders.length >= 12, 'Deve validar todos os microsservicos em services/*');
 
   const dockerignorePaths = [
     path.join(ROOT_DIR, '.dockerignore'),
@@ -142,7 +147,7 @@ test('2. Deteccao de caminhos ocultos, URL-encoded, double-encoded e certificado
   assert.equal(isBlockedHiddenOrSensitivePath('/node_modules/.vite/../../.env', { allowViteDevDeps: true }), true);
 });
 
-test('3. Middleware HTTP de primeira linha + ocultacao de X-Powered-By em server.ts e em todos os 11 microsservicos', async () => {
+test('3. Middleware HTTP de primeira linha + ocultacao de X-Powered-By em server.ts e em todos os 12 microsservicos', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'urutau-hardening-http-'));
   const brokerDir = path.join(tmpDir, 'broker');
 
@@ -191,6 +196,10 @@ test('3. Middleware HTTP de primeira linha + ocultacao de X-Powered-By em server
     {
       name: 'parceiros-service',
       app: createParceirosApp(new ParceirosService(new ParceirosDatabase(path.join(tmpDir, 'par.json')), new ParceirosDurableBrokerClient(brokerDir, 50)))
+    },
+    {
+      name: 'compras-service',
+      app: createComprasApp(new ComprasService(new ComprasDatabase(path.join(tmpDir, 'cmp.json')), new ComprasDurableBrokerClient(brokerDir, 50)))
     }
   ];
 
@@ -256,4 +265,62 @@ test('4. Isolamento de portas no docker-compose.microservices.yml e hardening do
   assert.match(script, /PubkeyAuthentication yes/);
   assert.match(script, /authorized_keys/);
   assert.match(script, /fail2ban/);
+});
+
+test('5. Prontidao de deploy isolado (Easypanel/Docker) para todos os 12 microsservicos em services/*', () => {
+  const servicesDir = path.join(ROOT_DIR, 'services');
+  const serviceFolders = fs
+    .readdirSync(servicesDir, { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => d.name)
+    .sort();
+
+  assert.equal(serviceFolders.length, 12, 'Todos os 12 microsservicos devem existir em services/*');
+
+  for (const svc of serviceFolders) {
+    const svcDir = path.join(servicesDir, svc);
+    const dockerfile = fs.readFileSync(path.join(svcDir, 'Dockerfile'), 'utf-8');
+    const dockerignore = fs.readFileSync(path.join(svcDir, '.dockerignore'), 'utf-8');
+    const pkg = JSON.parse(fs.readFileSync(path.join(svcDir, 'package.json'), 'utf-8'));
+
+    // Dockerfile deve usar caminhos relativos sem prefixo services/<svc>/ e sem packages/shared-events
+    assert.match(dockerfile, /^WORKDIR \/app$/m, `${svc}/Dockerfile deve usar WORKDIR /app`);
+    assert.match(dockerfile, /^COPY package\*\.json \.\/$/m, `${svc}/Dockerfile deve copiar package*.json relativamente`);
+    assert.match(dockerfile, /^COPY src \.\/src$/m, `${svc}/Dockerfile deve copiar src relativamente`);
+    assert.doesNotMatch(dockerfile, /^COPY\s+services\//m, `${svc}/Dockerfile nao pode usar prefixo services/ no COPY`);
+    assert.doesNotMatch(dockerfile, /^WORKDIR\s+\/app\/services\//m, `${svc}/Dockerfile nao pode usar WORKDIR /app/services/`);
+    assert.doesNotMatch(dockerfile, /packages\/shared-events/, `${svc}/Dockerfile nao pode copiar packages/shared-events`);
+
+    // package.json deve manter express e tsx em dependencies
+    assert.ok(pkg.dependencies?.express, `${svc}/package.json deve declarar express em dependencies`);
+    assert.ok(pkg.dependencies?.tsx, `${svc}/package.json deve declarar tsx em dependencies`);
+
+    // .dockerignore nao pode bloquear src/ ou package.json
+    const ignoredLines = dockerignore
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l && !l.startsWith('#'));
+    assert.ok(!ignoredLines.includes('src') && !ignoredLines.includes('src/'), `${svc}/.dockerignore nao pode ignorar src/`);
+    assert.ok(
+      !ignoredLines.includes('package.json') && !ignoredLines.includes('package*.json'),
+      `${svc}/.dockerignore nao pode ignorar package.json`
+    );
+
+    // Nenhum arquivo em src/ pode importar fora da pasta do servico (../../../ ou packages/shared-events)
+    const walkTs = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walkTs(full);
+        else if (entry.name.endsWith('.ts')) {
+          const content = fs.readFileSync(full, 'utf-8');
+          assert.doesNotMatch(
+            content,
+            /from\s+['"]\.\.\/\.\.\/\.\.\//,
+            `${path.relative(ROOT_DIR, full)} nao pode ter imports escapando da pasta do servico`
+          );
+        }
+      }
+    };
+    walkTs(path.join(svcDir, 'src'));
+  }
 });

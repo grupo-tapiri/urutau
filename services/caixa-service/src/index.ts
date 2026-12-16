@@ -3,7 +3,7 @@ import express from 'express';
 import { CaixaDatabase } from './db/caixaDatabase.ts';
 import { CaixaDurableBrokerClient } from './infra/brokerClient.ts';
 import { CaixaService } from './caixaService.ts';
-import { applyHttpSecurityHardening } from '../../../packages/shared-events/src/httpHardening.ts';
+import { applyHttpSecurityHardening } from './infra/httpHardening.ts';
 
 const PORT = Number(process.env.CAIXA_PORT || 4003);
 const DB_PATH = process.env.CAIXA_DB_PATH || path.resolve(process.cwd(), 'data/caixa-service.db.json');

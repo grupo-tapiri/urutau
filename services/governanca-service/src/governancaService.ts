@@ -11,7 +11,7 @@ import type {
   FiscalProviderType,
   ServiceName,
   WorkerContractType
-} from '../../../packages/shared-events/src/index.ts';
+} from './contracts/events.ts';
 import {
   GovernancaDatabase,
   type GlobalWorkerAccountRecord,

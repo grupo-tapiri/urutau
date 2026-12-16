@@ -4,7 +4,7 @@ import type {
   AdaptiveModuleId,
   ShadowAccountStatus,
   WorkerContractType
-} from '../../../../packages/shared-events/src/index.ts';
+} from '.././contracts/events.ts';
 
 export interface WorkerCourseCertificate {
   certificadoId: string;

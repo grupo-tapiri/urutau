@@ -3,7 +3,7 @@ import express from 'express';
 import { PdvDatabase } from './db/pdvDatabase.ts';
 import { PdvDurableBrokerClient } from './infra/brokerClient.ts';
 import { PdvService } from './pdvService.ts';
-import { applyHttpSecurityHardening } from '../../../packages/shared-events/src/httpHardening.ts';
+import { applyHttpSecurityHardening } from './infra/httpHardening.ts';
 
 const PORT = Number(process.env.PDV_PORT || 4001);
 const DB_PATH = process.env.PDV_DB_PATH || path.resolve(process.cwd(), 'data/pdv-service.db.json');

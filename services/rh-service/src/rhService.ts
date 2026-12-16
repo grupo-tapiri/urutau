@@ -5,7 +5,7 @@ import type {
   DurableBrokerPort,
   ShadowAccountStatus,
   WorkerContractType
-} from '../../../packages/shared-events/src/index.ts';
+} from './contracts/events.ts';
 import {
   RhDatabase,
   normalizeRhCpfDigits,

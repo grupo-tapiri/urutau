@@ -10,11 +10,11 @@ import type {
   FiscalNotaStatusInterno,
   FiscalProviderConfig,
   FiscalProviderType
-} from '../../../packages/shared-events/src/index.ts';
+} from './contracts/events.ts';
 import { FiscalDatabase } from './db/fiscalDatabase.ts';
 import { FiscalDurableBrokerClient } from './infra/brokerClient.ts';
 import { FiscalService } from './fiscalService.ts';
-import { applyHttpSecurityHardening } from '../../../packages/shared-events/src/httpHardening.ts';
+import { applyHttpSecurityHardening } from './infra/httpHardening.ts';
 
 const PORT = Number(process.env.FISCAL_PORT || 4008);
 const DB_PATH =

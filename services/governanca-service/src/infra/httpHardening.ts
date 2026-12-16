@@ -1,9 +1,24 @@
+// ==============================================================================
+// ARQUIVO AUTOCONTIDO DE BLINDAGEM HTTP (SINCRONIZADO VIA npm run sync:services)
+// Desacoplado de packages/shared-events para deploy Docker isolado (Easypanel).
+// ==============================================================================
+
 /**
- * Blindagem HTTP local e autocontida do governanca-service (zero dependencias externas).
- * Permite build Docker 100% independente a partir da diretoria services/governanca-service/.
+ * Blindagem HTTP transversal (Zero dependencias externas, zero regras de negocio).
+ *
+ * Aplicada como PRIMEIRO middleware no `server.ts` e em TODOS os microsservicos `services/*`:
+ *  1. Oculta a assinatura do servidor (`X-Powered-By` desativado e removido).
+ *  2. Bloqueia imediatamente (HTTP 403) qualquer acesso a `.env`, `.git`, arquivos ocultos
+ *     iniciados por ponto (`dotfiles: 'deny'`), path traversal (`..`) e certificados/chaves
+ *     (`.pfx`, `.p12`, `.pem`, `.key`), mesmo sob URL encoding simples ou duplo.
  */
 
 export interface HttpHardeningOptions {
+  /**
+   * Permite estritamente o cache de dependencias pre-compiladas do Vite em modo desenvolvimento
+   * (`/node_modules/.vite/...`) sem abrir excecao para `.env`, `.git` ou traversal.
+   * Nunca deve ser habilitado em producao ou nos microsservicos.
+   */
   allowViteDevDeps?: boolean;
 }
 
@@ -51,6 +66,7 @@ function safeDecodeVariants(input: string): { ok: boolean; variants: string[] } 
       variants.add(decoded);
       current = decoded;
     } catch {
+      // Percent-encoding malformado (tecnica comum de scanners para bypass de WAF/path)
       return { ok: false, variants: Array.from(variants) };
     }
   }
@@ -58,17 +74,41 @@ function safeDecodeVariants(input: string): { ok: boolean; variants: string[] } 
   return { ok: true, variants: Array.from(variants) };
 }
 
-export function isBlockedHiddenOrSensitivePath(rawUrlOrPath: string): boolean {
+function isAllowedViteDevDepPath(normalized: string, options: HttpHardeningOptions): boolean {
+  if (!options.allowViteDevDeps) return false;
+  if (!normalized.startsWith('/node_modules/.vite/')) return false;
+  const remainder = normalized.slice('/node_modules/.vite/'.length);
+  if (!remainder) return false;
+  if (remainder.includes('..') || remainder.includes('\0')) return false;
+  if (SENSITIVE_DOT_SEGMENT_RE.test(remainder)) return false;
+  if (SENSITIVE_EXTENSION_RE.test(remainder)) return false;
+  return true;
+}
+
+export function isBlockedHiddenOrSensitivePath(
+  rawUrlOrPath: string,
+  options: HttpHardeningOptions = {}
+): boolean {
   const base = stripQueryAndHash(String(rawUrlOrPath || '/'));
   const decoded = safeDecodeVariants(base);
-  if (!decoded.ok) return true;
+  if (!decoded.ok) {
+    return true;
+  }
 
   for (const variant of decoded.variants) {
-    if (variant.includes('\0')) return true;
+    if (variant.includes('\0')) {
+      return true;
+    }
 
     const normalized = variant.replace(/\\/g, '/').replace(/\/{2,}/g, '/');
     const lower = normalized.toLowerCase();
 
+    // Permite estritamente /node_modules/.vite/... apenas no Vite dev server (nunca em prod)
+    if (isAllowedViteDevDepPath(normalized, options)) {
+      continue;
+    }
+
+    // Bloqueio explicito de /.env, /.git e qualquer segmento iniciado por ponto (dotfiles: 'deny')
     if (
       lower.includes('/.env') ||
       lower.includes('/.git') ||
@@ -79,6 +119,7 @@ export function isBlockedHiddenOrSensitivePath(rawUrlOrPath: string): boolean {
       return true;
     }
 
+    // Bloqueia extensoes sensiveis de certificados, chaves, bancos e backups
     const segments = normalized.split('/').filter(Boolean);
     for (const seg of segments) {
       if (seg.startsWith('.') || seg === '..' || SENSITIVE_EXTENSION_RE.test(seg)) {
@@ -90,9 +131,13 @@ export function isBlockedHiddenOrSensitivePath(rawUrlOrPath: string): boolean {
   return false;
 }
 
-export function applyHttpSecurityHardening(app: MinimalExpressApp): void {
-  app.disable('x-powered-by');
-  app.use((req, res, next) => {
+export function createHiddenFilesBlockMiddleware(options: HttpHardeningOptions = {}) {
+  return function blockHiddenFilesAndSignatures(
+    req: MinimalRequest,
+    res: MinimalResponse,
+    next: NextFn
+  ) {
+    // Garante remocao do cabecalho X-Powered-By em toda resposta
     res.removeHeader('X-Powered-By');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
@@ -102,7 +147,7 @@ export function applyHttpSecurityHardening(app: MinimalExpressApp): void {
     );
 
     for (const candidate of candidates) {
-      if (isBlockedHiddenOrSensitivePath(candidate)) {
+      if (isBlockedHiddenOrSensitivePath(candidate, options)) {
         return res.status(403).json({
           ok: false,
           codigo: 'ACESSO_PROIBIDO_ARQUIVO_OCULTO',
@@ -112,5 +157,15 @@ export function applyHttpSecurityHardening(app: MinimalExpressApp): void {
     }
 
     return next();
-  });
+  };
+}
+
+export function applyHttpSecurityHardening(
+  app: MinimalExpressApp,
+  options: HttpHardeningOptions = {}
+): void {
+  // Oculta assinatura do Express/Node para robos de varredura
+  app.disable('x-powered-by');
+  // Primeira linha de defesa contra /.env, /.git, dotfiles e certificados .pfx
+  app.use(createHiddenFilesBlockMiddleware(options));
 }

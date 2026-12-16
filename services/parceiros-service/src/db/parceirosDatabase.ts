@@ -3,7 +3,7 @@ import path from 'node:path';
 import type {
   B2BRelationshipStatus,
   B2BRelationshipType
-} from '../../../../packages/shared-events/src/index.ts';
+} from '.././contracts/events.ts';
 
 export interface B2BInteractionRecord {
   id: string;

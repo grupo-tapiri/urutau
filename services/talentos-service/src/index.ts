@@ -3,7 +3,7 @@ import express from 'express';
 import { TalentosDatabase } from './db/talentosDatabase.ts';
 import { TalentosDurableBrokerClient } from './infra/brokerClient.ts';
 import { TalentosService } from './talentosService.ts';
-import { applyHttpSecurityHardening } from '../../../packages/shared-events/src/httpHardening.ts';
+import { applyHttpSecurityHardening } from './infra/httpHardening.ts';
 
 const PORT = Number(process.env.TALENTOS_PORT || 4010);
 const DB_PATH =

@@ -3,7 +3,7 @@ import express from 'express';
 import { ParceirosDatabase } from './db/parceirosDatabase.ts';
 import { ParceirosDurableBrokerClient } from './infra/brokerClient.ts';
 import { ParceirosService } from './parceirosService.ts';
-import { applyHttpSecurityHardening } from '../../../packages/shared-events/src/httpHardening.ts';
+import { applyHttpSecurityHardening } from './infra/httpHardening.ts';
 
 const PORT = Number(process.env.PARCEIROS_PORT || 4011);
 const DB_PATH =

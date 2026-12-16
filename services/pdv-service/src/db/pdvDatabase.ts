@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { DomainEvent, PdvOrderItemContract } from '../../../../packages/shared-events/src/index.ts';
+import type { DomainEvent, PdvOrderItemContract } from '.././contracts/events.ts';
 
 export interface PdvOrderRecord {
   id: string;

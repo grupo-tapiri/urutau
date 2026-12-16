@@ -3,7 +3,7 @@ import type {
   B2BRelationshipType,
   DomainEvent,
   DurableBrokerPort
-} from '../../../packages/shared-events/src/index.ts';
+} from './contracts/events.ts';
 import {
   ParceirosDatabase,
   normalizeCnpjDigits,

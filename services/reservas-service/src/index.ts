@@ -3,7 +3,7 @@ import express from 'express';
 import { ReservasDatabase } from './db/reservasDatabase.ts';
 import { ReservasDurableBrokerClient } from './infra/brokerClient.ts';
 import { ReservasService } from './reservasService.ts';
-import { applyHttpSecurityHardening } from '../../../packages/shared-events/src/httpHardening.ts';
+import { applyHttpSecurityHardening } from './infra/httpHardening.ts';
 
 const PORT = Number(process.env.RESERVAS_PORT || 4005);
 const DB_PATH = process.env.RESERVAS_DB_PATH || path.resolve(process.cwd(), 'data/reservas-service.db.json');

@@ -12,7 +12,7 @@ import type {
   FiscalProviderType,
   LoteFiscalNotaResultado,
   LoteFiscalProcessadoPayload
-} from '../../../packages/shared-events/src/index.ts';
+} from './contracts/events.ts';
 import {
   FiscalDatabase,
   type LoteFiscalRecord,

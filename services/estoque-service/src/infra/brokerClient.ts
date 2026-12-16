@@ -4,7 +4,7 @@ import type {
   DomainEvent,
   DomainEventName,
   DurableBrokerPort
-} from '../../../../packages/shared-events/src/index.ts';
+} from '../contracts/events.ts';
 
 interface TopicBindingsFile {
   queues: string[];

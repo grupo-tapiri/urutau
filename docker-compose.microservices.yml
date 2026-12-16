@@ -39,8 +39,8 @@ services:
 
   pdv-service:
     build:
-      context: .
-      dockerfile: services/pdv-service/Dockerfile
+      context: ./services/pdv-service
+      dockerfile: Dockerfile
     restart: unless-stopped
     expose:
       - "4001"
@@ -69,8 +69,8 @@ services:
 
   estoque-service:
     build:
-      context: .
-      dockerfile: services/estoque-service/Dockerfile
+      context: ./services/estoque-service
+      dockerfile: Dockerfile
     restart: unless-stopped
     expose:
       - "4002"
@@ -99,8 +99,8 @@ services:
 
   caixa-service:
     build:
-      context: .
-      dockerfile: services/caixa-service/Dockerfile
+      context: ./services/caixa-service
+      dockerfile: Dockerfile
     restart: unless-stopped
     expose:
       - "4003"
@@ -163,8 +163,8 @@ services:
 
   reservas-service:
     build:
-      context: .
-      dockerfile: services/reservas-service/Dockerfile
+      context: ./services/reservas-service
+      dockerfile: Dockerfile
     restart: unless-stopped
     expose:
       - "4005"
@@ -195,8 +195,8 @@ services:
 
   rh-service:
     build:
-      context: .
-      dockerfile: services/rh-service/Dockerfile
+      context: ./services/rh-service
+      dockerfile: Dockerfile
     restart: unless-stopped
     expose:
       - "4006"
@@ -259,8 +259,8 @@ services:
 
   fiscal-service:
     build:
-      context: .
-      dockerfile: services/fiscal-service/Dockerfile
+      context: ./services/fiscal-service
+      dockerfile: Dockerfile
     restart: unless-stopped
     expose:
       - "4008"
@@ -298,8 +298,8 @@ services:
 
   agendamento-service:
     build:
-      context: .
-      dockerfile: services/agendamento-service/Dockerfile
+      context: ./services/agendamento-service
+      dockerfile: Dockerfile
     restart: unless-stopped
     expose:
       - "4009"
@@ -330,8 +330,8 @@ services:
 
   talentos-service:
     build:
-      context: .
-      dockerfile: services/talentos-service/Dockerfile
+      context: ./services/talentos-service
+      dockerfile: Dockerfile
     restart: unless-stopped
     expose:
       - "4010"
@@ -362,8 +362,8 @@ services:
 
   parceiros-service:
     build:
-      context: .
-      dockerfile: services/parceiros-service/Dockerfile
+      context: ./services/parceiros-service
+      dockerfile: Dockerfile
     restart: unless-stopped
     expose:
       - "4011"
@@ -375,6 +375,38 @@ services:
       BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:?Defina RABBITMQ_PASS}@rabbitmq:5672
     volumes:
       - parceiros_data:/app/data
+    networks:
+      - urutau_internal
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+
+  compras-service:
+    build:
+      context: ./services/compras-service
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    expose:
+      - "4012"
+    environment:
+      NODE_ENV: production
+      COMPRAS_PORT: 4012
+      COMPRAS_DB_PATH: /app/data/compras-service.db.json
+      EVENT_BROKER_DIR: /app/data/event-broker
+      BROKER_URL: amqp://${RABBITMQ_USER:-urutau}:${RABBITMQ_PASS:?Defina RABBITMQ_PASS}@rabbitmq:5672
+    volumes:
+      - compras_data:/app/data
     networks:
       - urutau_internal
     cap_drop:
@@ -413,3 +445,4 @@ volumes:
   agendamento_data:
   talentos_data:
   parceiros_data:
+  compras_data:

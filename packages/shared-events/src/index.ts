@@ -30,6 +30,7 @@ export type ServiceName =
   | 'organization-service'
   | 'pdv-service'
   | 'estoque-service'
+  | 'compras-service'
   | 'caixa-service'
   | 'escala-service'
   | 'reservas-service'
@@ -156,6 +157,34 @@ export interface InventoryStockReplenishedPayload {
   novoSaldo: number;
   custoUnitarioCentavos: number;
   fornecedor: string;
+}
+
+export interface ComprasItemSolicitadoPayload {
+  itemId: string;
+  opUuid?: string;
+  unidadeId: number;
+  produtoId?: number;
+  nome: string;
+  quantidadeSolicitada: number;
+  unidadeMedida: string;
+  custoEstimadoCentavos: number;
+  prioridade: 'normal' | 'alta' | 'urgente';
+  origem: 'manual' | 'ruptura_estoque';
+  origemEventoId?: string;
+  fornecedorSugerido?: string;
+}
+
+export interface ComprasOrdemConcluidaPayload {
+  itemId: string;
+  opUuid?: string;
+  unidadeId: number;
+  produtoId?: number;
+  nome: string;
+  quantidadeComprada: number;
+  custoUnitarioCentavos: number;
+  valorTotalCentavos: number;
+  fornecedor: string;
+  concluidoEm: string;
 }
 
 // ============================================================================
@@ -714,6 +743,8 @@ export interface DomainEventMap {
   'inventory.stock.debited': InventoryStockDebitedPayload;
   'inventory.stock.insufficient': InventoryStockInsufficientPayload;
   'inventory.stock.replenished': InventoryStockReplenishedPayload;
+  'compras.item.solicitado': ComprasItemSolicitadoPayload;
+  'compras.ordem.concluida': ComprasOrdemConcluidaPayload;
   'finance.cashflow.recorded': FinanceCashflowRecordedPayload;
   'finance.daily_closing.completed': FinanceDailyClosingCompletedPayload;
   'caixa.lancamento.registrado': CaixaEntryRecordedPayload;

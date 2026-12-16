@@ -3,7 +3,7 @@ import express from 'express';
 import { AgendamentoDatabase, type AgendamentoStatus } from './db/agendamentoDatabase.ts';
 import { AgendamentoDurableBrokerClient } from './infra/brokerClient.ts';
 import { AgendamentoService } from './agendamentoService.ts';
-import { applyHttpSecurityHardening } from '../../../packages/shared-events/src/httpHardening.ts';
+import { applyHttpSecurityHardening } from './infra/httpHardening.ts';
 
 const PORT = Number(process.env.AGENDAMENTO_PORT || 4009);
 const DB_PATH =

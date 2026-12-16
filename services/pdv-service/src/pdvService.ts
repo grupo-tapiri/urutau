@@ -3,7 +3,7 @@ import type {
   DomainEvent,
   DurableBrokerPort,
   PdvOrderItemContract
-} from '../../../packages/shared-events/src/index.ts';
+} from './contracts/events.ts';
 import {
   PdvDatabase,
   type PdvOrderRecord,

@@ -3,7 +3,7 @@ import express from 'express';
 import { RhDatabase } from './db/rhDatabase.ts';
 import { RhDurableBrokerClient } from './infra/brokerClient.ts';
 import { RhService } from './rhService.ts';
-import { applyHttpSecurityHardening } from '../../../packages/shared-events/src/httpHardening.ts';
+import { applyHttpSecurityHardening } from './infra/httpHardening.ts';
 
 const PORT = Number(process.env.RH_PORT || 4006);
 const DB_PATH = process.env.RH_DB_PATH || path.resolve(process.cwd(), 'data/rh-service.db.json');
