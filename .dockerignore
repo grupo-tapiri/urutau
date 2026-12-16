@@ -39,10 +39,11 @@ tests
 **/.urutau_instance_keys.json
 
 # Dados de runtime, bancos locais, backups e logs
-data
-**/data
-backups
-uploads
+/data/
+services/*/data/
+!src/data/
+/backups/
+/uploads/
 urutau_db.json*
 *.db
 *.sqlite

@@ -111,6 +111,18 @@ test('1. Bloqueio de .env, .env.* e *.pfx no .dockerignore raiz e em todos os se
     assert.match(content, /(^|\n)\.env\.\*(\n|$)/, `.env.* deve estar listado em ${filePath}`);
     assert.match(content, /(^|\n)\*\.pfx(\n|$)/, `*.pfx deve estar listado em ${filePath}`);
   }
+
+  // Garante que src/data/ (ex.: src/data/urutauConstitution.ts) nunca seja bloqueado no Docker ou no Git
+  const rootDockerignore = fs.readFileSync(path.join(ROOT_DIR, '.dockerignore'), 'utf-8');
+  const rootGitignore = fs.readFileSync(path.join(ROOT_DIR, '.gitignore'), 'utf-8');
+  assert.doesNotMatch(rootDockerignore, /(^|\n)\*\*\/data\/?(\n|$)/, '.dockerignore raiz nao pode bloquear **/data (bloqueia src/data/)');
+  assert.doesNotMatch(rootGitignore, /(^|\n)data\/?(\n|$)/, '.gitignore raiz nao pode bloquear data/ sem barra inicial (bloqueia src/data/)');
+  assert.match(rootDockerignore, /(^|\n)!src\/data\/(\n|$)/, '.dockerignore raiz deve liberar explicitamente !src/data/');
+  assert.match(rootGitignore, /(^|\n)!src\/data\/(\n|$)/, '.gitignore raiz deve liberar explicitamente !src/data/');
+  assert.ok(
+    fs.existsSync(path.join(ROOT_DIR, 'src/data/urutauConstitution.ts')),
+    'src/data/urutauConstitution.ts deve existir com capitalizacao exata'
+  );
 });
 
 test('2. Deteccao de caminhos ocultos, URL-encoded, double-encoded e certificados (.pfx)', () => {

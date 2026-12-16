@@ -29,16 +29,15 @@ bun.lockb
 # Dados locais, backups, uploads e chaves de runtime
 urutau_db.json
 urutau_db.json*
-data/
-/data
+/data/
+services/*/data/
+!src/data/
 *.db
 *.db-wal
 *.db-shm
 *.sqlite
 *.bak
 .gmp_cache/
-uploads/
-/uploads
-backups/
-/backups
+/uploads/
+/backups/
 .urutau_instance_keys.json
