@@ -38,6 +38,28 @@ app.get('/health', (_req: Request, res: Response) => {
   });
 });
 
+// Bloqueio definitivo de rotas publicas de auto-cadastro (apenas administradores autenticados criam contas)
+app.all(
+  [
+    '/register',
+    '/signup',
+    '/cadastro',
+    '/api/register',
+    '/api/signup',
+    '/api/auth/register',
+    '/api/auth/signup',
+    '/api/erp/onboarding-empresario'
+  ],
+  (_req: Request, res: Response) => {
+    res.status(403).json({
+      ok: false,
+      codigo: 'CADASTRO_PUBLICO_DESATIVADO',
+      erro: 'O auto-cadastro publico esta desativado. Novos usuarios so podem ser criados internamente por administradores autenticados.'
+    });
+  }
+);
+
+
 export async function startWebShell(): Promise<void> {
   const port = Number(process.env.PORT || 3000);
   const isProd = process.env.NODE_ENV === 'production';

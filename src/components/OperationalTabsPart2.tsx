@@ -44,7 +44,6 @@ import {
 } from 'lucide-react';
 import { CommonTabProps } from './OperationalTabsPart1';
 import { ZeroTrustGovernancePanel } from './ZeroTrustGovernancePanel';
-import { DynamicBrandingUploadPanel } from './DynamicBrandingUploadPanel';
 import {
   buildFieldDiffs,
   formatCurrencyBR,
@@ -73,14 +72,9 @@ import {
   TabIconSVG,
   TriangularRGBPicker,
   UrutauDateMultiView,
-  UrutauDefaultPosesGallery,
-  UrutauEmblemSVG,
-  UrutauSlotImageManager,
-  UrutauUnusedGallerySection,
   UrutauValidatedCityStateSelector,
   VisualAvatar,
   blendCompanyWithUrutau,
-  extractColorsFromLogoImage,
   hexToRgb,
   isGestorEmpresaUser,
   isSubordinadoDoGestor,
@@ -89,7 +83,6 @@ import {
   resolverWhatsappInteligente,
   BackgroundBrightnessControlPanel,
   DEFAULT_ADMIN_MASTER_BRIGHTNESS,
-  SystemSlotImage,
   UrutauClientErrorLogEntry
 } from './UrutauShared';
 
@@ -1271,7 +1264,7 @@ export function EquipeTab({
                      Mudar a Aparência do Sistema
                   </div>
                   <div className="text-[11px] text-slate-400">
-                    Permite alterar logo, cores da empresa, grupos do menu e ícones do sistema.
+                    Permite alterar cores da empresa, grupos do menu e ícones do sistema.
                   </div>
                 </div>
               </label>
@@ -4482,7 +4475,6 @@ export function NotificacoesTab({
     <div className="space-y-6 w-full">
       <div className="bg-[#11151E] border border-slate-800/90 rounded-lg p-4 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <UrutauEmblemSVG className="w-8 h-8 shrink-0" postura="canto" />
           <h2 className="text-base font-semibold text-slate-100">
             Notificações
           </h2>
@@ -4544,7 +4536,6 @@ export function NotificacoesTab({
         <div className="bg-[#11151E] border border-slate-800/90 rounded-lg overflow-hidden">
           <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <UrutauEmblemSVG className="w-5 h-5" postura="sentinela" />
               <h3 className="text-sm font-semibold text-slate-200">
                 Eventos SSE em Tempo Real
               </h3>
@@ -5372,40 +5363,6 @@ export function ConfigTab({
     setTimeout(() => setCopiedCmdKey(null), 2600);
   };
 
-  const handleLogoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const dataUrl = String(reader.result || '');
-      const extracted = await extractColorsFromLogoImage(dataUrl);
-      const blended = blendCompanyWithUrutau(
-        extracted.dominantHex,
-        activeBrand.urutauBaseHex || '#10B981',
-        activeBrand.blendRatio ?? 0.72
-      );
-      const updatedBrand: BrandIdentityConfig = {
-        ...activeBrand,
-        logoDataUrl: dataUrl,
-        companyColorHex: extracted.dominantHex,
-        companySecondaryHex: extracted.secondaryHex,
-        companyTertiaryHex: extracted.tertiaryHex,
-        logoHighlights: extracted.highlights,
-        effectivePrimaryHex: blended.effectiveHex,
-        effectivePrimaryRgb: blended.rgb,
-        effectiveSecondaryHex: extracted.secondaryHex,
-        effectiveTertiaryHex: extracted.tertiaryHex,
-        imagePlacements: {
-          ...(activeBrand.imagePlacements || {}),
-          topo_painel: 'logo_empresa'
-        }
-      };
-      onUpdateBrandConfig?.(updatedBrand);
-      onChangeAccentColor(blended.effectiveHex, blended.rgb);
-    };
-    reader.readAsDataURL(file);
-  };
-
   const handleUpdateBrandParameters = (partial: Partial<BrandIdentityConfig>) => {
     if (!podeMudarAparenciaSistema(currentUser)) {
       showAlert(
@@ -6127,7 +6084,7 @@ export function ConfigTab({
                   Aparência &amp; Marca
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Personalize logo, cores e organização dos menus da empresa.
+                  Personalize cores e organização dos menus da empresa.
                 </p>
               </>
             )}
@@ -7010,16 +6967,6 @@ export function ConfigTab({
       
       {secaoAtiva === 'marca' && (
         <div className="space-y-5">
-          <DynamicBrandingUploadPanel
-            mode="company"
-            companyId={Number(data?.empresaAtivaId || currentUser?.empresa_id || currentUser?.empresas_ids?.[0] || 1)}
-            companyName={
-              (data?.empresas || []).find(
-                (e: any) => Number(e.id) === Number(data?.empresaAtivaId || 1)
-              )?.nome || activeBrand.companyName
-            }
-          />
-
           {onChangeBackgroundBrightness && (
             <div className="bg-[#11151E] border border-slate-800/90 rounded-xl p-4 sm:p-5">
               <BackgroundBrightnessControlPanel
@@ -7061,76 +7008,12 @@ export function ConfigTab({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               <div className="lg:col-span-5 p-4 rounded-xl bg-[#0B0D11] border border-slate-800 space-y-4">
                 <div className="text-xs font-bold text-slate-200 uppercase tracking-wider">
-                  Logo e Nome da Empresa
-                </div>
-
-                <div className="flex items-center gap-4">
-                  <div className="w-20 h-20 rounded-xl bg-[#131B24] border border-slate-700 flex items-center justify-center overflow-hidden shrink-0">
-                    {activeBrand.logoDataUrl ? (
-                      <img
-                        src={activeBrand.logoDataUrl}
-                        alt="Logo da Empresa"
-                        className="w-full h-full object-contain p-1.5"
-                      />
-                    ) : (
-                      <UrutauEmblemSVG className="w-12 h-12" postura="favicon" />
-                    )}
-                  </div>
-
-                  <div className="space-y-2 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <label className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer transition-all">
-                        <Upload className="w-4 h-4" />
-                        <span>Subir Logo</span>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={handleLogoFileUpload}
-                          className="hidden"
-                        />
-                      </label>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          window.dispatchEvent(
-                            new CustomEvent('urutau:open-gallery-modal', {
-                              detail: { slotId: 'topo_painel' }
-                            })
-                          )
-                        }
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#131B24] hover:bg-slate-800 border border-emerald-500/40 text-emerald-300 font-bold text-xs cursor-pointer transition-all"
-                      >
-                        <span>Galeria</span>
-                      </button>
-                    </div>
-
-                    {activeBrand.logoDataUrl && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleUpdateBrandParameters({
-                            logoDataUrl: '',
-                            imagePlacements: {
-                              ...(activeBrand.imagePlacements || {}),
-                              topo_painel:
-                                activeBrand.imagePlacements?.topo_painel === 'logo_empresa'
-                                  ? 'favicon'
-                                  : activeBrand.imagePlacements?.topo_painel || 'favicon'
-                            }
-                          })
-                        }
-                        className="block text-[11px] text-rose-400 hover:underline cursor-pointer"
-                      >
-                        Remover logo
-                      </button>
-                    )}
-                  </div>
+                  Nome da Empresa
                 </div>
 
                 <div>
                   <label className="block text-xs text-slate-400 mb-1">
-                    Nome da Empresa
+                    Nome exibido no sistema
                   </label>
                   <input
                     type="text"
@@ -7147,71 +7030,7 @@ export function ConfigTab({
                   <div className="text-xs font-bold text-slate-200 uppercase tracking-wider">
                     Cores de Destaque da Marca
                   </div>
-                  {activeBrand.logoDataUrl && (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (!activeBrand.logoDataUrl) return;
-                        const extracted = await extractColorsFromLogoImage(activeBrand.logoDataUrl);
-                        handleUpdateBrandParameters({
-                          companyColorHex: extracted.dominantHex,
-                          companySecondaryHex: extracted.secondaryHex,
-                          companyTertiaryHex: extracted.tertiaryHex,
-                          logoHighlights: extracted.highlights,
-                          effectiveSecondaryHex: extracted.secondaryHex,
-                          effectiveTertiaryHex: extracted.tertiaryHex
-                        });
-                      }}
-                      className="text-[11px] font-bold text-cyan-400 hover:underline cursor-pointer"
-                    >
-                      Extrair Destaques da Logo
-                    </button>
-                  )}
                 </div>
-
-                {activeBrand.logoDataUrl &&
-                  activeBrand.logoHighlights &&
-                  activeBrand.logoHighlights.length > 0 && (
-                    <div className="p-2.5 rounded-xl bg-[#131B24] border border-slate-800 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-bold text-slate-300">
-                          Detalhes Detectados na Logo (Fundo Ignorado)
-                        </span>
-                        <span className="text-[10px] text-slate-400">
-                          Clique para definir Cor da Empresa
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        {activeBrand.logoHighlights.map((hlHex, idx) => {
-                          const isSelected =
-                            (activeBrand.companyColorHex || '').toUpperCase() ===
-                            hlHex.toUpperCase();
-                          return (
-                            <button
-                              key={`${hlHex}-${idx}`}
-                              type="button"
-                              onClick={() =>
-                                handleUpdateBrandParameters({
-                                  companyColorHex: hlHex
-                                })
-                              }
-                              className={`px-2.5 py-1 rounded-lg border text-xs font-mono font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
-                                isSelected
-                                  ? 'bg-white/15 border-white text-white ring-1 ring-white/60'
-                                  : 'bg-[#0B0D11] border-slate-700 text-slate-300 hover:border-slate-500'
-                              }`}
-                            >
-                              <span
-                                className="w-3.5 h-3.5 rounded border border-black/40 shrink-0"
-                                style={{ backgroundColor: hlHex }}
-                              />
-                              <span>{hlHex}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="p-3 rounded-xl bg-[#131B24] border border-slate-800 space-y-2">
@@ -7302,16 +7121,6 @@ export function ConfigTab({
                   />
                 </div>
               </div>
-            </div>
-
-            <div className="pt-4 border-t border-slate-800 space-y-4">
-              <h4 className="text-sm font-bold text-white">
-                Gerenciador de Imagens da sua Empresa
-              </h4>
-              <UrutauSlotImageManager
-                brandConfig={activeBrand}
-                onUpdateBrandConfig={(next) => handleUpdateBrandParameters(next)}
-              />
             </div>
 
             <LgpdPortabilidadeEDadosPanel
@@ -7966,7 +7775,7 @@ export function ConfigTab({
                          Mudar a Aparência do Sistema
                       </div>
                       <div className="text-[11px] text-slate-400">
-                        Habilita personalizar logo, cores e organização de menus da empresa.
+                        Habilita personalizar cores e organização de menus da empresa.
                       </div>
                     </div>
                   </label>
@@ -9101,12 +8910,8 @@ export function AuditLogsTab({
         <div className="bg-[#160B11] border-2 border-rose-500/50 rounded-xl p-4 sm:p-5 space-y-4 shadow-xl">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-rose-500/25 pb-3">
             <div className="flex items-center gap-3">
-              <div className="w-12 h-12 shrink-0 flex items-center justify-center">
-                <SystemSlotImage
-                  slot="dialogos_seguranca"
-                  overrideSource="comunicacao"
-                  className="w-12 h-12"
-                />
+              <div className="w-10 h-10 rounded-lg bg-rose-500/15 border border-rose-500/35 shrink-0 flex items-center justify-center text-rose-300">
+                <AlertTriangle className="w-5 h-5" />
               </div>
               <div>
                 <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[10px] font-mono font-bold uppercase">
@@ -9168,12 +8973,8 @@ export function AuditLogsTab({
                     className="p-3.5 rounded-xl bg-[#0B0E14] border border-rose-500/35 hover:border-rose-400/60 flex flex-col sm:flex-row sm:items-start justify-between gap-3"
                   >
                     <div className="flex items-start gap-3 min-w-0">
-                      <div className="w-10 h-10 shrink-0 mt-0.5 flex items-center justify-center">
-                        <SystemSlotImage
-                          slot="dialogos_seguranca"
-                          overrideSource="comunicacao"
-                          className="w-10 h-10"
-                        />
+                      <div className="w-8 h-8 rounded-lg bg-rose-500/15 border border-rose-500/30 shrink-0 mt-0.5 flex items-center justify-center text-rose-300">
+                        <AlertTriangle className="w-4 h-4" />
                       </div>
                       <div className="space-y-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-2">

@@ -16,13 +16,11 @@ import {
   Terminal,
   Trash2,
   Upload,
-  Image as ImageIcon,
   BookOpen,
   SlidersHorizontal,
   ReceiptText
 } from 'lucide-react';
 import { isSuperAdminUser } from './UrutauShared';
-import { DynamicBrandingUploadPanel } from './DynamicBrandingUploadPanel';
 import { EnvironmentPortalsHub } from './EnvironmentPortalsHub';
 import { FiscalOnboardingWizard } from './FiscalOnboardingWizard';
 import {
@@ -135,7 +133,6 @@ export function ZeroTrustGovernancePanel({ currentUser }: { currentUser?: any })
     | 'assistente_fiscal'
     | 'constituicao'
     | 'perimetro_gps'
-    | 'branding_global'
     | 'migrations_indices'
     | 'webhooks_limits'
     | 'backups_infra'
@@ -920,20 +917,6 @@ export function ZeroTrustGovernancePanel({ currentUser }: { currentUser?: any })
               <MapPin className="w-3.5 h-3.5 text-[#10B981]" />
               <span>Controle de Perimetro (GPS)</span>
             </button>
-            {isSuper && (
-              <button
-                type="button"
-                onClick={() => setActiveSubSection('branding_global')}
-                className={`px-3 py-1.5 rounded text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                  activeSubSection === 'branding_global'
-                    ? 'bg-slate-800 text-white border border-slate-600'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <ImageIcon className="w-3.5 h-3.5 text-[#10B981]" />
-                <span>Branding Global do Sistema</span>
-              </button>
-            )}
             <button
               type="button"
               onClick={() => setActiveSubSection('migrations_indices')}
@@ -1486,13 +1469,6 @@ export function ZeroTrustGovernancePanel({ currentUser }: { currentUser?: any })
                 setAdaptiveProfile(updated);
                 saveAdaptiveProfileForCompany(updated);
               }}
-            />
-          )}
-
-          {activeSubSection === 'branding_global' && isSuper && (
-            <DynamicBrandingUploadPanel
-              mode="global"
-              companyId={exportTargetCompanyId}
             />
           )}
         </>

@@ -39,6 +39,28 @@ export function createGovernancaApp(service: GovernancaService) {
     res.json({ service: 'governanca-service', status: 'ok', timestamp: new Date().toISOString() });
   });
 
+  // Bloqueio definitivo de endpoints publicos de auto-cadastro
+  app.all(
+    [
+      '/register',
+      '/signup',
+      '/auth/register',
+      '/auth/signup',
+      '/api/auth/register',
+      '/api/auth/signup',
+      '/api/register',
+      '/api/signup'
+    ],
+    (_req, res) => {
+      return res.status(403).json({
+        ok: false,
+        codigo: 'CADASTRO_PUBLICO_DESATIVADO',
+        erro: 'O auto-cadastro publico esta desativado. Novos usuarios so podem ser criados internamente por administradores autenticados.'
+      });
+    }
+  );
+
+
   app.get('/governanca/status', (req, res) => {
     const tenantId = Number(req.headers['x-tenant-id'] || req.query.empresa_id || req.query.tenantId || 1);
     if (tenantId <= 0) return res.status(400).json({ erro: 'tenantId obrigatorio.' });
@@ -239,8 +261,24 @@ export function createGovernancaApp(service: GovernancaService) {
     }
   });
 
-  // ---- Identidade Global do Trabalhador & Multi-Vinculo (0, 1 ou N empresas) ----
+  const ADMIN_CREATION_ROLES = new Set(['admin_master', 'super_admin', 'company_owner']);
+  const isAuthenticatedAdminRequest = (req: express.Request): boolean => {
+    const role = String(req.headers['x-user-role'] || '')
+      .trim()
+      .toLowerCase();
+    const actorId = Number(req.headers['x-user-id'] || 0);
+    return Number.isInteger(actorId) && actorId > 0 && ADMIN_CREATION_ROLES.has(role);
+  };
+
+  // ---- Identidade Global do Trabalhador & Multi-Vinculo (criacao restrita a administradores autenticados) ----
   app.post('/governanca/trabalhadores/registrar', async (req, res) => {
+    if (!isAuthenticatedAdminRequest(req)) {
+      return res.status(403).json({
+        ok: false,
+        codigo: 'CADASTRO_PUBLICO_DESATIVADO',
+        erro: 'Apenas administradores autenticados podem cadastrar novos usuarios internamente.'
+      });
+    }
     try {
       const body = req.body || {};
       const worker = await service.registerGlobalWorkerAccount({
@@ -263,6 +301,13 @@ export function createGovernancaApp(service: GovernancaService) {
   });
 
   app.post('/governanca/empresas/registrar', async (req, res) => {
+    if (!isAuthenticatedAdminRequest(req)) {
+      return res.status(403).json({
+        ok: false,
+        codigo: 'CADASTRO_PUBLICO_DESATIVADO',
+        erro: 'Apenas administradores autenticados podem cadastrar novas empresas internamente.'
+      });
+    }
     try {
       const body = req.body || {};
       const company = await service.registerCompanyWithCnpj({

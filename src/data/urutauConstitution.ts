@@ -271,7 +271,7 @@ export const URUTAU_CONSTITUTION: ConstitutionTitle[] = [
         titulo: 'Portabilidade, Consentimento e Anonimização LGPD',
         regra:
           'O aceite expresso dos termos é registrado com IP e timestamp UTC; titulares/proprietários podem exportar seus dados isolados em pacote .zip (Art. 18, V) e anonimizar dados pessoais preservando o rastro fiscal.',
-        aplicacaoNoSistema: '/api/auth/register, /api/export-tenant-data/:id e anonimização LGPD.'
+        aplicacaoNoSistema: '/api/access/invite-member, /api/export-tenant-data/:id e anonimização LGPD.'
       }
     ]
   },

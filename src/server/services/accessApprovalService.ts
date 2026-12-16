@@ -363,131 +363,22 @@ export function registerAccessApprovalRoutes(params: {
 }): void {
   const { app, getLegacyDb, saveLegacyDb, hashPassword, registerAuditLog } = params;
 
-  app.post('/api/auth/register', async (req: Request, res: Response) => {
-    try {
-      const body = req.body || {};
-      const nome = String(body.nome || '').trim();
-      const email = String(body.email || '').trim().toLowerCase();
-      const telefone = String(body.telefone || body.whatsapp || '').trim();
-      const senha = String(body.senha || '').trim();
-      const termsAccepted = Boolean(body.termsAccepted ?? body.terms_accepted ?? body.termo_uso_aceito);
-      const requestedCompanyId = Number(body.companyId ?? body.company_id ?? body.empresa_id ?? 0);
-
-      if (!nome || nome.length < 2) {
-        res.status(400).json({ ok: false, erro: 'Informe seu nome completo.' });
-        return;
-      }
-      if (!email && telefone.replace(/\D/g, '').length < 8) {
-        res.status(400).json({ ok: false, erro: 'Informe um e-mail ou WhatsApp válido.' });
-        return;
-      }
-      if (!senha || senha.length < 4) {
-        res.status(400).json({ ok: false, erro: 'A senha deve possuir ao menos 4 caracteres.' });
-        return;
-      }
-      if (!termsAccepted) {
-        res.status(400).json({
-          ok: false,
-          codigo: 'LGPD_TERMS_REQUIRED',
-          erro: 'É obrigatório aceitar os Termos de Uso e a Política de Privacidade (LGPD) para concluir o cadastro.'
-        });
-        return;
-      }
-
-      const db = getLegacyDb();
-      if (!Array.isArray(db.usuarios)) db.usuarios = [];
-
-      const duplicate = db.usuarios.find((u: any) => {
-        if (u.arquivado_legal) return false;
-        const uEmail = String(u.email || '').trim().toLowerCase();
-        const uTel = String(u.telefone || '').replace(/\D/g, '');
-        const cleanTel = telefone.replace(/\D/g, '');
-        if (email && uEmail && uEmail === email) return true;
-        if (cleanTel.length >= 8 && uTel && uTel === cleanTel) return true;
-        return false;
+  app.all(
+    [
+      '/api/auth/register',
+      '/api/auth/signup',
+      '/register',
+      '/signup',
+      '/api/erp/onboarding-empresario'
+    ],
+    (_req: Request, res: Response) => {
+      res.status(403).json({
+        ok: false,
+        codigo: 'CADASTRO_PUBLICO_DESATIVADO',
+        erro: 'O auto-cadastro público está desativado. Novos usuários só podem ser criados internamente por administradores autenticados.'
       });
-
-      if (duplicate) {
-        res.status(409).json({
-          ok: false,
-          erro: 'Já existe uma conta cadastrada com este e-mail ou WhatsApp.'
-        });
-        return;
-      }
-
-      const validCompanyId =
-        Number.isInteger(requestedCompanyId) &&
-        requestedCompanyId > 0 &&
-        Array.isArray(db.empresas) &&
-        db.empresas.some((e: any) => !e.arquivado_legal && Number(e.id) === requestedCompanyId)
-          ? requestedCompanyId
-          : null;
-
-      const acceptedAtUtc = new Date().toISOString();
-      const acceptedIp = extractClientIp(req);
-      const passwordHash = await hashPassword(senha);
-      const roleProfile = buildRoleProfile('member');
-      const userId = getNextNumericId(db.usuarios);
-
-      const newUser = {
-        id: userId,
-        nome,
-        email,
-        telefone,
-        tipo: roleProfile.tipo,
-        cargo: roleProfile.cargo,
-        role: roleProfile.role,
-        approval_status: 'pending_approval' as ApprovalStatus,
-        terms_accepted: true,
-        terms_version: 'LGPD-TERMOS-2026.1',
-        terms_accepted_at_utc: acceptedAtUtc,
-        terms_accepted_ip: acceptedIp,
-        foto: '',
-        empresas_ids: validCompanyId ? [validCompanyId] : [],
-        escala_fixa_json: JSON.stringify([1, 2, 3, 4, 5]),
-        senha_argon2id: passwordHash,
-        permissoes_json: roleProfile.permissoes_json,
-        arquivado_legal: false,
-        criado_em: acceptedAtUtc
-      };
-
-      db.usuarios.push(newUser);
-      saveLegacyDb();
-
-      await syncAccessApprovalRecordToPostgres({
-        userId,
-        companyId: validCompanyId,
-        nome,
-        email,
-        telefone,
-        role: 'member',
-        approvalStatus: 'pending_approval',
-        termsAccepted: true,
-        termsVersion: 'LGPD-TERMOS-2026.1',
-        termsAcceptedAtUtc: acceptedAtUtc,
-        termsAcceptedIp: acceptedIp
-      });
-
-      await registerAuditLog(
-        nome,
-        'CADASTRO_QUARENTENA_LGPD',
-        `Novo cadastro criado em quarentena (pending_approval). Termos LGPD aceitos em ${acceptedAtUtc} via IP ${acceptedIp}.`,
-        acceptedIp,
-        'Aguardando Aprovação'
-      );
-
-      res.status(201).json({
-        ok: true,
-        pending_approval: true,
-        approval_status: 'pending_approval',
-        sessao_token: null,
-        usuario: sanitizeUserRecord(newUser),
-        mensagem: 'Cadastro recebido com sucesso. Aguardando aprovação do Administrador.'
-      });
-    } catch (err: any) {
-      res.status(500).json({ ok: false, erro: err?.message || 'Erro ao processar cadastro.' });
     }
-  });
+  );
 
   app.get('/api/access/pending', (req: Request, res: Response) => {
     const sessao = (req as any).urutauAuthSession as AuthenticatedOperatorContext | undefined;

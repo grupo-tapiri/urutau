@@ -8,7 +8,7 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { DEFAULT_CATEGORIES, DEFAULT_TAB_META, TabId } from '../types/erp';
-import { TabIconSVG, UrutauEmblemSVG } from './UrutauShared';
+import { TabIconSVG } from './UrutauShared';
 
 export interface ModularSystemConfig {
   disabledModules: TabId[];
@@ -109,7 +109,6 @@ export class ModuleErrorBoundary extends React.Component<
       return (
         <div className="max-w-xl mx-auto my-8 rounded-xl bg-[#0B1914] border border-white/8 p-5 space-y-4">
           <div className="flex items-center gap-3">
-            <UrutauEmblemSVG className="w-10 h-10 shrink-0" postura="camuflagem" />
             <div>
               <h2 className="text-sm font-bold text-white">
                 {tabLabel} desativado
@@ -162,7 +161,6 @@ export class ModuleErrorBoundary extends React.Component<
       return (
         <div className="max-w-xl mx-auto my-8 rounded-xl bg-[#0B1914] border border-rose-500/30 p-5 space-y-4">
           <div className="flex items-center gap-3">
-            <UrutauEmblemSVG className="w-10 h-10 shrink-0" postura="comunicacao" />
             <div>
               <h2 className="text-sm font-bold text-white">
                 Falha isolada em {tabLabel}

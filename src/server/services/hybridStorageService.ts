@@ -23,7 +23,6 @@ const ROOT_DIR = path.resolve(__dirname, '../../..');
 export type UploadAssetType =
   | 'product_photo'
   | 'profile_picture'
-  | 'brand_logo'
   | 'brand_background'
   | 'hr_document'
   | 'chat_attachment'
@@ -34,7 +33,6 @@ export type StorageTier = 'hot_local' | 'cold_gdrive';
 export const HOT_STORAGE_ASSET_TYPES = new Set<UploadAssetType>([
   'product_photo',
   'profile_picture',
-  'brand_logo',
   'brand_background'
 ]);
 
@@ -52,10 +50,6 @@ const UPLOAD_TYPE_ALIAS_MAP: Record<string, UploadAssetType> = {
   profile_picture: 'profile_picture',
   avatar: 'profile_picture',
   foto_perfil: 'profile_picture',
-  brand_logo: 'brand_logo',
-  global_logo: 'brand_logo',
-  company_logo: 'brand_logo',
-  logo: 'brand_logo',
   brand_background: 'brand_background',
   global_background: 'brand_background',
   company_background: 'brand_background',
@@ -215,7 +209,6 @@ export function isValidUploadAssetType(value: unknown): value is UploadAssetType
   return (
     value === 'product_photo' ||
     value === 'profile_picture' ||
-    value === 'brand_logo' ||
     value === 'brand_background' ||
     value === 'hr_document' ||
     value === 'chat_attachment' ||
@@ -303,8 +296,6 @@ export class HybridStorageService {
     const maxDim =
       input.uploadType === 'profile_picture'
         ? 512
-        : input.uploadType === 'brand_logo'
-        ? 640
         : input.uploadType === 'brand_background'
         ? 1920
         : 1200;
@@ -324,7 +315,7 @@ export class HybridStorageService {
         .rotate()
         .resize(maxDim, maxDim, { fit: 'inside', withoutEnlargement: true })
         .webp({
-          quality: input.uploadType === 'brand_logo' ? 88 : 82,
+          quality: 82,
           alphaQuality: 100,
           effort: 4
         })
@@ -736,10 +727,10 @@ export function registerHybridStorageRoutes(params: {
           String(req.body?.hotStorage || '').toLowerCase() === 'true' ||
           String(req.body?.storageTier || req.body?.storage_tier || '').toLowerCase() === 'hot_local';
         const normalizedUploadType =
-          normalizeUploadAssetType(rawUploadType) || (forceHotStorage ? 'brand_logo' : null);
+          normalizeUploadAssetType(rawUploadType) || (forceHotStorage ? 'product_photo' : null);
         if (!normalizedUploadType) {
           throw new StorageValidationError(
-            'Informe uploadType valido (product_photo, profile_picture, brand_logo, brand_background, hr_document, chat_attachment, spreadsheet).'
+            'Informe uploadType valido (product_photo, profile_picture, brand_background, hr_document, chat_attachment, spreadsheet).'
           );
         }
 

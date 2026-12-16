@@ -1,9 +1,7 @@
-const CACHE_NAME = 'urutau-pwa-v3';
+const CACHE_NAME = 'urutau-pwa-v4';
 const PRECACHE_URLS = [
   '/',
-  '/manifest.webmanifest',
-  '/favicon.svg',
-  '/icons/icon.svg'
+  '/manifest.webmanifest'
 ];
 
 self.addEventListener('install', (event) => {
@@ -100,8 +98,6 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
-      icon: '/icons/icon.svg',
-      badge: '/icons/icon.svg',
       data: { url: data.url || '/' }
     })
   );

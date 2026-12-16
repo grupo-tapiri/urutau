@@ -12,7 +12,6 @@ import {
   Search
 } from 'lucide-react';
 import { CustomTabOverride, DEFAULT_TAB_META, ERPCompleteData, TabId } from '../types/erp';
-import { useDynamicBranding } from '../shared/hooks/useDynamicBranding';
 import { ModuleAccessQuickModal } from './ModuleAccessQuickModal';
 
 function parseHexToRgbTuple(hex: string): { r: number; g: number; b: number } {
@@ -481,9 +480,9 @@ export const MODULE_CLEAN_GUIDES: Record<TabId, ModuleCleanGuide> = {
   config: {
     title: 'Ajustes, Menus, Logs e Governança',
     subtitle: 'Identidade da marca, hub de edição dos menus, trilha de logs de auditoria e restauração de backup',
-    whatItDoes: 'Personaliza cores, logotipo, brilho noturno e menus da empresa, além de centralizar os logs de auditoria, desarquivamento e cópias de segurança.',
+    whatItDoes: 'Personaliza cores, brilho noturno e menus da empresa, além de centralizar os logs de auditoria, desarquivamento e cópias de segurança.',
     steps: [
-      'Ajuste cores, brilho noturno, logotipo e edite menus e separadores na etapa "1. Identidade, Cores e Menus".',
+      'Ajuste cores, brilho noturno e edite menus e separadores na etapa "1. Identidade, Cores e Menus".',
       'Consulte a trilha de auditoria, desarquive registros e gerencie backups na etapa "2. Logs, Auditoria e Governança".'
     ],
     mode: 'dom_stages',
@@ -1002,43 +1001,14 @@ export const HomeDashboardHub: React.FC<{
   const comprasTheme = getMenuColorTheme('compras', tabOverrides);
   const auditoriaTheme = getMenuColorTheme('auditoria', tabOverrides);
 
-  const dynamicBranding = useDynamicBranding({
-    companyId: Number(data?.empresaAtivaId || 0) || null
-  });
-
   return (
     <div className="space-y-5 w-full">
       <div data-clean-stage="0" className="space-y-5">
-        <div
-          className="relative overflow-hidden bg-gray-900 border border-slate-800 rounded-xl"
-          style={
-            dynamicBranding.backgroundUrl
-              ? {
-                  backgroundImage: `linear-gradient(135deg, rgba(17, 24, 39, 0.88), rgba(0, 0, 0, 0.82)), url(${dynamicBranding.backgroundUrl})`,
-                  backgroundSize: 'cover',
-                  backgroundPosition: 'center'
-                }
-              : undefined
-          }
-        >
+        <div className="relative overflow-hidden bg-gray-900 border border-slate-800 rounded-xl">
           <div className="p-4 sm:p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
             <div className="flex items-center gap-3.5 min-w-0">
-              {dynamicBranding.logoUrl ? (
-                <div className="shrink-0 hidden sm:flex items-center justify-center w-12 h-12 rounded-lg bg-black/40 border border-slate-800 p-1 overflow-hidden">
-                  <img
-                    src={dynamicBranding.logoUrl}
-                    alt={companyName || 'Logo'}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-contain"
-                  />
-                </div>
-              ) : (
-                <div className="shrink-0 hidden sm:flex items-center justify-center w-12 h-12 rounded-lg bg-black border border-slate-800 text-slate-300 font-mono font-bold text-sm uppercase">
-                  {(companyName || 'U').trim().charAt(0).toUpperCase() || 'U'}
-                </div>
-              )}
               <div className="space-y-0.5 min-w-0">
-                <div className="text-xs text-slate-400">
+                <div className="text-xs font-semibold tracking-wide text-slate-300">
                   {companyName || 'Empresa Ativa'}
                 </div>
                 <h2 className="text-base sm:text-lg font-semibold text-white truncate">

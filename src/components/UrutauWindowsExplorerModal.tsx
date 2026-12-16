@@ -26,7 +26,6 @@ import {
   Trash2,
   X
 } from 'lucide-react';
-import { URUTAU_BOTANICA_POSTURAS } from './UrutauShared';
 
 export interface WindowsProgramItem {
   id: string;
@@ -223,11 +222,6 @@ export function UrutauPcProgramTakeoverScreen({
             title="Clique para ampliar o menu lateral do Urutau.exe"
           >
             <div className="flex flex-col items-center gap-3">
-              <img
-                src={URUTAU_BOTANICA_POSTURAS.sentinela}
-                alt="Urutau"
-                className="w-8 h-8 rounded-xl object-cover border border-[#10B981]/60"
-              />
               <div className="w-7 h-7 rounded-lg bg-[#10B981]/20 border border-[#10B981]/50 flex items-center justify-center text-[#10B981]">
                 <ChevronRight className="w-4 h-4" />
               </div>
@@ -248,11 +242,6 @@ export function UrutauPcProgramTakeoverScreen({
           <div className="flex flex-col h-full overflow-hidden">
             <div className="p-3.5 bg-[#071A1E] border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
-                <img
-                  src={URUTAU_BOTANICA_POSTURAS.sentinela}
-                  alt="Urutau"
-                  className="w-8 h-8 rounded-xl object-cover border border-[#10B981]/60 shrink-0"
-                />
                 <div className="min-w-0">
                   <div className="text-xs font-black text-white uppercase tracking-wider truncate">
                     Menu Lateral Urutau.exe

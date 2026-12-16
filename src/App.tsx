@@ -35,7 +35,8 @@ import {
   Key,
   Users,
   UserPlus,
-  Sun
+  Sun,
+  AlertTriangle
 } from 'lucide-react';
 import {
   BrandIdentityConfig,
@@ -48,40 +49,30 @@ import {
   MENU_SYMBOL_COLOR_PALETTE,
   NavCategory,
   SecurityGeofenceTurnoConfig,
-  SystemImageSlotId,
-  SystemImageSourceId,
   TabId
 } from './types/erp';
 import {
   AVAILABLE_MENU_ICONS,
-  BUILTIN_BRAND_IMAGES_META,
   BackgroundBrightnessControlPanel,
   CategorySymbolSVG,
   CestariaGrafismoSVG,
   DEFAULT_ADMIN_MASTER_BRIGHTNESS,
   FocusFormModal,
   MarajoaraDividerSVG,
-  SYSTEM_IMAGE_SLOTS_META,
   SystemDialogState,
-  SystemSlotImage,
   TabIconSVG,
-  UrutauEmblemSVG,
   UrutauGlobalSelectSystem,
-  UrutauPosturaState,
-  UrutauSlotImageManager,
   UrutauSystemDialog,
   VisualAvatar,
   applyBackgroundBrightnessToDom,
   blendCompanyWithUrutau,
   clampBrightness,
-  extractColorsFromLogoImage,
   isGestorEmpresaUser,
   isSubordinadoDoGestor,
   isSuperAdminUser,
   podeMudarAparenciaSistema,
   registerClientErrorLog,
   resolverWhatsappInteligente,
-  useSyncSystemFavicon,
   useUrutauNightFactor
 } from './components/UrutauShared';
 import { SensitiveChangeConfirmHost } from './components/SensitiveChangeConfirm';
@@ -145,7 +136,6 @@ import {
   buildFaultIsolatedErpData,
   resolveMotorNameForTab
 } from './motors';
-import { useDynamicBranding } from './shared/hooks/useDynamicBranding';
 
 function buildPublicBootstrapErpData(empresasPub: any[] = [], configsPub: any[] = []): ERPCompleteData {
   const safeEmpresas = Array.isArray(empresasPub) ? empresasPub : [];
@@ -449,7 +439,7 @@ export default function App() {
     },
     []
   );
-  const [loginTab, setLoginTab] = useState<'wpp' | 'argon2' | 'cadastro'>('wpp');
+  const [loginTab, setLoginTab] = useState<'wpp' | 'argon2'>('wpp');
   const [wppInputTelefone, setWppInputTelefone] = useState<string>('');
   const [wppOtpCode, setWppOtpCode] = useState<string>('');
   const [wppOtpSent, setWppOtpSent] = useState<boolean>(false);
@@ -458,25 +448,11 @@ export default function App() {
   const [wppLoading, setWppLoading] = useState<boolean>(false);
   const [wppError, setWppError] = useState<string>('');
 
-  const [cadNomeEmpresa, setCadNomeEmpresa] = useState<string>('');
-  const [cadSubdominioInput, setCadSubdominioInput] = useState<string>('');
-  const [cadSubdominioEditadoManual, setCadSubdominioEditadoManual] = useState<boolean>(false);
-  const [cadCorMarcaHex, setCadCorMarcaHex] = useState<string>('#10B981');
-  const [cadLogoDataUrl, setCadLogoDataUrl] = useState<string>('');
   const [portalSubdominioInput, setPortalSubdominioInput] = useState<string>('');
   const [portalEmpresaAtiva, setPortalEmpresaAtiva] = useState<any>(null);
   const [portaisDisponiveis, setPortaisDisponiveis] = useState<any[]>([]);
   const [copiedPortalLink, setCopiedPortalLink] = useState<boolean>(false);
   const [savingPortalSlug, setSavingPortalSlug] = useState<boolean>(false);
-  const [cadNomeEmpresario, setCadNomeEmpresario] = useState<string>('');
-  const [cadWhatsapp, setCadWhatsapp] = useState<string>('');
-  const [cadEmail, setCadEmail] = useState<string>('');
-  const [cadCnpj, setCadCnpj] = useState<string>('');
-  const [cadSenha, setCadSenha] = useState<string>('');
-  const [cadAceiteLgpd, setCadAceiteLgpd] = useState<boolean>(true);
-  const [cadAceiteTermosUso, setCadAceiteTermosUso] = useState<boolean>(false);
-  const [cadTermosExpandido, setCadTermosExpandido] = useState<boolean>(false);
-  const [cadTipoCadastro, setCadTipoCadastro] = useState<'empresa' | 'usuario'>('empresa');
   const [pendingApprovalUser, setPendingApprovalUser] = useState<any>(null);
   const [computadoresAtivosEmpresa, setComputadoresAtivosEmpresa] = useState<number>(1);
   const [estadoFechamentoLocal, setEstadoFechamentoLocal] = useState<any>(null);
@@ -485,9 +461,6 @@ export default function App() {
   const [pacoteAtrasadoPendente, setPacoteAtrasadoPendente] = useState<any>(null);
   const [mesclandoAtraso, setMesclandoAtraso] = useState<boolean>(false);
   const [recuperacaoConcluidaMsg, setRecuperacaoConcluidaMsg] = useState<string>('');
-  const [cadLoading, setCadLoading] = useState<boolean>(false);
-  const [cadError, setCadError] = useState<string>('');
-  const [cadCriadoResumo, setCadCriadoResumo] = useState<any>(null);
 
   const { meuPcId, meuPcApelido } = useMemo(() => {
     try {
@@ -812,11 +785,6 @@ export default function App() {
   }, [dispararExportacaoFechamentoLocalExe]);
 
   const [brandShowcaseOpen, setBrandShowcaseOpen] = useState<boolean>(false);
-  const [previewPostura, setPreviewPostura] = useState<UrutauPosturaState>('sentinela');
-
-  const dynamicBranding = useDynamicBranding({
-    companyId: Number(selectedEmpresaId || currentUser?.empresas_ids?.[0] || 0) || null
-  });
 
   const activeAdaptiveCompanyId = Number(selectedEmpresaId || currentUser?.empresas_ids?.[0] || 1);
   const [adaptiveProfile, setAdaptiveProfile] = useState<AdaptiveTenantProfileState>(() =>
@@ -898,7 +866,6 @@ export default function App() {
     } catch {}
     return {
       companyName: '',
-      logoDataUrl: '',
       companyColorHex: '#10B981',
       companySecondaryHex: '#F59E0B',
       companyTertiaryHex: '#06B6D4',
@@ -1221,7 +1188,6 @@ export default function App() {
       savedPersistedBrandRef.current ||
       adminMasterBrandRef.current || {
         companyName: '',
-        logoDataUrl: '',
         companyColorHex: '#10B981',
         companySecondaryHex: '#F59E0B',
         companyTertiaryHex: '#06B6D4',
@@ -1237,7 +1203,6 @@ export default function App() {
   }, [handleUpdateBrandConfig]);
 
   const { nightFactor, isManual: isManualNight, setManualFactor } = useUrutauNightFactor();
-  useSyncSystemFavicon(brandConfig, nightFactor);
 
   useEffect(() => {
     const blended = blendCompanyWithUrutau(
@@ -2281,7 +2246,7 @@ export default function App() {
             if (cfgBrandPub) {
               adminMasterBrandRef.current = cfgBrandPub;
               setBrandConfig((prev) =>
-                prev.logoDataUrl || prev.slotCustomizations ? prev : { ...prev, ...cfgBrandPub }
+                prev.companyName ? prev : { ...prev, ...cfgBrandPub }
               );
             }
           }
@@ -3548,8 +3513,7 @@ export default function App() {
     return (
       <div className="w-full min-h-screen bg-[#05100C] flex items-center justify-center p-6">
         <div className="flex items-center gap-3 text-[#F8FAFC] font-mono text-sm">
-          <UrutauEmblemSVG className="w-8 h-8" postura="sentinela" />
-          <span>Carregando...</span>
+          <span>Carregando Urutau...</span>
         </div>
       </div>
     );
@@ -3854,17 +3818,10 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setBrandShowcaseOpen(true)}
-                  className="w-full flex items-center gap-2.5 py-1.5 px-2 rounded-lg hover:bg-white/[0.04] transition-colors cursor-pointer group"
-                  title="Identidade visual da empresa"
+                  className="w-full flex items-center gap-2 py-1.5 px-2 rounded-lg hover:bg-white/[0.04] transition-colors cursor-pointer group"
+                  title="Identidade e cores da empresa"
                 >
-                  <SystemSlotImage
-                    slot="topo_painel"
-                    brandConfig={brandConfig}
-                    dynamicLogoUrl={dynamicBranding.logoUrl}
-                    ssePulse={ssePulseActive}
-                    className="w-8 h-8 shrink-0"
-                  />
-                  <span className="text-xs font-semibold tracking-wide text-slate-100 truncate text-left flex-1">
+                  <span className="text-xs font-bold tracking-wider uppercase text-slate-100 truncate text-left flex-1">
                     {brandConfig.companyName ? brandConfig.companyName : 'URUTAU'}
                   </span>
                 </button>
@@ -5137,15 +5094,8 @@ export default function App() {
                   setBrandShowcaseOpen(true);
                 }}
                 className="flex items-center gap-2 min-w-0 cursor-pointer text-left"
-                title="Personalizar Identidade Visual e Cores da Empresa"
+                title="Personalizar Nome e Cores da Empresa"
               >
-                <SystemSlotImage
-                  slot="topo_painel"
-                  brandConfig={brandConfig}
-                  dynamicLogoUrl={dynamicBranding.logoUrl}
-                  ssePulse={ssePulseActive}
-                  className="w-9 h-7 shrink-0"
-                />
                 <div className="flex flex-col min-w-0">
                   <span className="text-sm font-black tracking-[0.1em] text-white uppercase truncate">
                     {brandConfig.companyName || 'URUTAU'}
@@ -5823,11 +5773,6 @@ export default function App() {
               
               <div className="shrink-0 z-30 penumbra-sticky-bar px-4 sm:px-6 py-3.5 flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <SystemSlotImage
-                    slot="topo_painel"
-                    brandConfig={brandConfig}
-                    className="w-11 h-9"
-                  />
                   <div>
                     <h2 className="text-base sm:text-lg font-black tracking-[0.14em] text-white uppercase">
                       {brandConfig.companyName ? `${brandConfig.companyName} • URUTAU` : 'APARÊNCIA DA EMPRESA'}
@@ -5845,217 +5790,12 @@ export default function App() {
               </div>
 
               <div className="w-full flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center bg-[#0C1117] border border-white/10 rounded-xl p-4 sm:p-5">
-                <div className="lg:col-span-4 flex flex-col items-center justify-center p-4 rounded-xl bg-[#131B24] border border-white/10 min-h-[210px]">
-                  <UrutauEmblemSVG className="w-36 h-32" postura={previewPostura} disableAutoBlink />
-                  <span className="mt-3 text-xs font-bold uppercase tracking-wider text-amber-300 text-center">
-                    {BUILTIN_BRAND_IMAGES_META.find((b) => b.id === previewPostura)?.label || previewPostura}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const nextPlacements = {
-                        ...(brandConfig.imagePlacements || {}),
-                        topo_painel: previewPostura,
-                        tela_login: previewPostura
-                      };
-                      handleUpdateBrandConfig({
-                        ...brandConfig,
-                        imagePlacements: nextPlacements
-                      });
-                    }}
-                    className="mt-3 px-3 py-1.5 rounded-lg bg-[#10B981]/20 hover:bg-[#10B981]/30 border border-[#10B981]/50 text-[#10B981] text-[11px] font-bold cursor-pointer"
-                  >
-                    Usar no Topo e Login
-                  </button>
-                </div>
-
-                <div className="lg:col-span-8 space-y-3">
-                  <div className="text-xs font-semibold text-slate-200">
-                    Posturas
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                    {BUILTIN_BRAND_IMAGES_META.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setPreviewPostura(item.id)}
-                        className={`px-3 py-2.5 rounded-xl text-left text-xs font-semibold flex items-center gap-2.5 transition-all cursor-pointer ${
-                          previewPostura === item.id
-                            ? 'btn-metallic-gold'
-                            : 'bg-[#131B24] text-[#F8FAFC] border border-white/10 hover:border-white/25'
-                        }`}
-                      >
-                        <UrutauEmblemSVG className="w-8 h-8 shrink-0" postura={item.id} disableAutoBlink />
-                        <div className="min-w-0">
-                          <div className="truncate font-bold">{item.label}</div>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <label className="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-xs font-semibold cursor-pointer">
-                        <span>Enviar Minha Logo</span>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={async (e) => {
-                            const file = e.target.files?.[0];
-                            if (!file) return;
-                            const reader = new FileReader();
-                            reader.onload = async () => {
-                              const dataUrl = String(reader.result || '');
-                              const extracted = await extractColorsFromLogoImage(dataUrl);
-                              const blended = blendCompanyWithUrutau(
-                                extracted.dominantHex,
-                                brandConfig.urutauBaseHex || '#10B981',
-                                brandConfig.blendRatio ?? 0.7
-                              );
-                              handleUpdateBrandConfig({
-                                ...brandConfig,
-                                logoDataUrl: dataUrl,
-                                companyColorHex: extracted.dominantHex,
-                                companySecondaryHex: extracted.secondaryHex,
-                                companyTertiaryHex: extracted.tertiaryHex,
-                                logoHighlights: extracted.highlights,
-                                effectivePrimaryHex: blended.effectiveHex,
-                                effectivePrimaryRgb: blended.rgb,
-                                effectiveSecondaryHex: extracted.secondaryHex,
-                                effectiveTertiaryHex: extracted.tertiaryHex,
-                                imagePlacements: {
-                                  ...(brandConfig.imagePlacements || {}),
-                                  topo_painel: 'logo_empresa'
-                                },
-                                slotCustomizations: {
-                                  ...(brandConfig.slotCustomizations || {}),
-                                  topo_painel: { choice: 'logo_principal' }
-                                }
-                              });
-                            };
-                            reader.readAsDataURL(file);
-                          }}
-                        />
-                      </label>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          window.dispatchEvent(
-                            new CustomEvent('urutau:open-gallery-modal', {
-                              detail: { slotId: 'topo_painel' }
-                            })
-                          )
-                        }
-                        className="px-3 py-1.5 rounded-lg bg-[#131B24] hover:bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 text-xs font-semibold cursor-pointer transition-all"
-                      >
-                        Galeria
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="bg-[#0C1117] border border-white/10 rounded-xl p-4 sm:p-5 space-y-4">
-                <h3 className="text-sm font-bold text-white">
-                  Gerenciador de Imagens da sua Empresa
-                </h3>
-
-                <UrutauSlotImageManager
-                  brandConfig={brandConfig}
-                  onUpdateBrandConfig={handleUpdateBrandConfig}
-                  theme="dark"
-                />
-              </div>
-
               <div className="bg-[#0C1117] border border-white/10 rounded-xl p-4 sm:p-5 space-y-4">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-white">
-                    Cores de Destaque da Marca e Nome da Empresa
+                    Cores de Destaque e Nome da Empresa
                   </h3>
-                  {brandConfig.logoDataUrl && (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (!brandConfig.logoDataUrl) return;
-                        const extracted = await extractColorsFromLogoImage(brandConfig.logoDataUrl);
-                        const blended = blendCompanyWithUrutau(
-                          extracted.dominantHex,
-                          brandConfig.urutauBaseHex || '#10B981',
-                          brandConfig.blendRatio ?? 0.7
-                        );
-                        handleUpdateBrandConfig({
-                          ...brandConfig,
-                          companyColorHex: extracted.dominantHex,
-                          companySecondaryHex: extracted.secondaryHex,
-                          companyTertiaryHex: extracted.tertiaryHex,
-                          logoHighlights: extracted.highlights,
-                          effectivePrimaryHex: blended.effectiveHex,
-                          effectivePrimaryRgb: blended.rgb,
-                          effectiveSecondaryHex: extracted.secondaryHex,
-                          effectiveTertiaryHex: extracted.tertiaryHex
-                        });
-                      }}
-                      className="text-xs font-bold text-cyan-400 hover:underline cursor-pointer"
-                    >
-                      Extrair Destaques da Logo
-                    </button>
-                  )}
                 </div>
-
-                {brandConfig.logoDataUrl &&
-                  brandConfig.logoHighlights &&
-                  brandConfig.logoHighlights.length > 0 && (
-                    <div className="p-2.5 rounded-xl bg-[#131B24] border border-white/10 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-slate-200">
-                          Detalhes Detectados na Logo (Fundo Ignorado)
-                        </span>
-                        <span className="text-[11px] text-slate-400">
-                          Clique para aplicar como Cor Principal
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        {brandConfig.logoHighlights.map((hlHex, idx) => {
-                          const isSelected =
-                            (brandConfig.companyColorHex || '').toUpperCase() ===
-                            hlHex.toUpperCase();
-                          return (
-                            <button
-                              key={`${hlHex}-${idx}`}
-                              type="button"
-                              onClick={() => {
-                                const blended = blendCompanyWithUrutau(
-                                  hlHex,
-                                  brandConfig.urutauBaseHex || '#10B981',
-                                  brandConfig.blendRatio ?? 0.7
-                                );
-                                handleUpdateBrandConfig({
-                                  ...brandConfig,
-                                  companyColorHex: hlHex,
-                                  effectivePrimaryHex: blended.effectiveHex,
-                                  effectivePrimaryRgb: blended.rgb
-                                });
-                              }}
-                              className={`px-2.5 py-1 rounded-lg border text-xs font-mono font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
-                                isSelected
-                                  ? 'bg-white/15 border-white text-white ring-1 ring-white/60'
-                                  : 'bg-[#0C1117] border-slate-700 text-slate-300 hover:border-slate-500'
-                              }`}
-                            >
-                              <span
-                                className="w-3.5 h-3.5 rounded border border-black/40 shrink-0"
-                                style={{ backgroundColor: hlHex }}
-                              />
-                              <span>{hlHex}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
 
                 <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.06] space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -6064,7 +5804,7 @@ export default function App() {
                         Link Exclusivo do Empresário (.nyctibi.us) &amp; Login Personalizado
                       </div>
                       <p className="text-[11px] text-slate-400">
-                        Ao acessar seu endereço exclusivo, a tela de login exibe automaticamente sua logo, nome da empresa e cores escolhidas.
+                        Ao acessar seu endereço exclusivo, a tela de login exibe automaticamente o nome da empresa e as cores escolhidas.
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -6518,18 +6258,7 @@ export default function App() {
       )}
 
       {!isAuthenticatedAndUnlocked && !pendingApprovalUser && (!showLandingPage || isSessionLocked) && (
-        <div
-          className="fixed inset-0 z-[110] bg-black flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
-          style={
-            dynamicBranding.backgroundUrl
-              ? {
-                  backgroundImage: `linear-gradient(180deg, rgba(0, 0, 0, 0.8), rgba(17, 24, 39, 0.92)), url(${dynamicBranding.backgroundUrl})`,
-                  backgroundSize: 'cover',
-                  backgroundPosition: 'center'
-                }
-              : undefined
-          }
-        >
+        <div className="fixed inset-0 z-[110] bg-black flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
           <div
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-xl urutau-gold-turquoise-outer p-3 sm:p-5 my-auto cursor-default"
@@ -6543,7 +6272,6 @@ export default function App() {
                     ? portalEmpresaAtiva.brand_config
                     : {
                         companyName: 'URUTAU',
-                        logoDataUrl: basePublicBrand?.logoDataUrl || '',
                         companyColorHex: basePublicBrand?.companyColorHex || '#10B981',
                         companySecondaryHex: basePublicBrand?.companySecondaryHex || '#F59E0B',
                         companyTertiaryHex: basePublicBrand?.companyTertiaryHex || '#06B6D4',
@@ -6554,10 +6282,7 @@ export default function App() {
                         effectiveSecondaryHex: basePublicBrand?.effectiveSecondaryHex || '#F59E0B',
                         effectiveTertiaryHex: basePublicBrand?.effectiveTertiaryHex || '#06B6D4',
                         modeloTracoPreferido:
-                          basePublicBrand?.modeloTracoPreferido || 'padrao_xilogravura_olhar_marajoara',
-                        imagePlacements: basePublicBrand?.imagePlacements,
-                        slotCustomizations: basePublicBrand?.slotCustomizations,
-                        customGallery: basePublicBrand?.customGallery
+                          basePublicBrand?.modeloTracoPreferido || 'padrao_xilogravura_olhar_marajoara'
                       };
                 const corDestaqueLogin = isPortalPersonalizado
                   ? loginBrand.companyColorHex || '#10B981'
@@ -6568,53 +6293,31 @@ export default function App() {
                 const dominioExibido = isPortalPersonalizado
                   ? `${normalizarSlugEmpresa(portalEmpresaAtiva?.subdominio || loginBrand.companyName || 'empresa')}.nyctibi.us`
                   : 'nyctibi.us';
-                const effectiveLoginLogo =
-                  (isPortalPersonalizado ? loginBrand.logoDataUrl : '') ||
-                  dynamicBranding.logoUrl ||
-                  '';
 
                 return (
-                  <div
-                    className="p-4 sm:p-5 bg-gray-900 border-b border-slate-800 flex flex-col gap-3"
-                  >
+                  <div className="p-4 sm:p-5 bg-gray-900 border-b border-slate-800 flex flex-col gap-3">
                     <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-3.5 min-w-0">
-                        {effectiveLoginLogo ? (
-                          <div className="w-14 h-12 sm:w-16 sm:h-14 rounded-xl bg-black border border-slate-800 flex items-center justify-center p-1.5 shrink-0 overflow-hidden">
-                            <img
-                              src={effectiveLoginLogo}
-                              alt={tituloLogin}
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-contain rounded-lg"
-                            />
-                          </div>
-                        ) : (
-                          <div className="w-14 h-12 sm:w-16 sm:h-14 rounded-xl bg-black border border-slate-800 flex items-center justify-center shrink-0 text-slate-300 font-mono font-bold text-lg uppercase">
-                            {tituloLogin.trim().charAt(0).toUpperCase() || 'U'}
-                          </div>
-                        )}
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <h2 className="text-lg sm:text-2xl font-bold tracking-[0.08em] text-white uppercase leading-none truncate">
-                              {tituloLogin}
-                            </h2>
-                            <span
-                              style={{
-                                backgroundColor: `${corDestaqueLogin}20`,
-                                color: corDestaqueLogin,
-                                borderColor: `${corDestaqueLogin}40`
-                              }}
-                              className="px-2 py-0.5 rounded-md border text-[10px] font-mono font-semibold"
-                            >
-                              {dominioExibido}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-slate-400 mt-1">
-                            {isPortalPersonalizado
-                              ? 'Portal Exclusivo da Empresa • Acesso Personalizado do Empresário e Equipe'
-                              : 'Portal Geral de Acesso • Gestão Multi-Empresa e Operações'}
-                          </p>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h2 className="text-lg sm:text-2xl font-bold tracking-[0.08em] text-white uppercase leading-none truncate">
+                            {tituloLogin}
+                          </h2>
+                          <span
+                            style={{
+                              backgroundColor: `${corDestaqueLogin}20`,
+                              color: corDestaqueLogin,
+                              borderColor: `${corDestaqueLogin}40`
+                            }}
+                            className="px-2 py-0.5 rounded-md border text-[10px] font-mono font-semibold"
+                          >
+                            {dominioExibido}
+                          </span>
                         </div>
+                        <p className="text-[11px] text-slate-400 mt-1">
+                          {isPortalPersonalizado
+                            ? 'Portal Exclusivo da Empresa • Acesso restrito a usuários cadastrados'
+                            : 'Portal de Acesso • Exclusivo para usuários previamente cadastrados'}
+                        </p>
                       </div>
 
                       {isPortalPersonalizado && (
@@ -6643,7 +6346,6 @@ export default function App() {
                     setLoginTab('wpp');
                     setWppError('');
                     setUnlockError('');
-                    setCadError('');
                   }}
                   className={`flex-1 py-3 px-2 sm:px-3 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors border-b-2 min-h-[44px] cursor-pointer ${
                     loginTab === 'wpp'
@@ -6660,7 +6362,6 @@ export default function App() {
                     setLoginTab('argon2');
                     setWppError('');
                     setUnlockError('');
-                    setCadError('');
                   }}
                   className={`flex-1 py-3 px-2 sm:px-3 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors border-b-2 min-h-[44px] cursor-pointer ${
                     loginTab === 'argon2'
@@ -6670,23 +6371,6 @@ export default function App() {
                 >
                   <ShieldCheck className="w-4 h-4 shrink-0" />
                   <span>Senha</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLoginTab('cadastro');
-                    setWppError('');
-                    setUnlockError('');
-                    setCadError('');
-                  }}
-                  className={`flex-1 py-3 px-2 sm:px-3 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors border-b-2 min-h-[44px] cursor-pointer ${
-                    loginTab === 'cadastro'
-                      ? 'border-[#10B981] text-[#6EE7B7] bg-[#10B981]/10'
-                      : 'border-transparent text-[#94A3B8] hover:text-white'
-                  }`}
-                >
-                  <FolderPlus className="w-4 h-4 shrink-0" />
-                  <span>Cadastrar Empresa</span>
                 </button>
               </div>
 
@@ -6773,14 +6457,7 @@ export default function App() {
 
                   {wppError && (
                     <div className="p-3 bg-[#FF6B57]/15 border border-[#FF6B57]/45 rounded-xl flex items-center gap-3 text-xs text-[#FF8A7A] font-mono">
-                      <div className="w-11 h-11 flex items-center justify-center shrink-0">
-                        <SystemSlotImage
-                          slot="dialogos_seguranca"
-                          brandConfig={brandConfig}
-                          overrideSource="comunicacao"
-                          className="w-11 h-11"
-                        />
-                      </div>
+                      <AlertTriangle className="w-4 h-4 shrink-0 text-[#FF8A7A]" />
                       <div className="flex-1">{wppError}</div>
                     </div>
                   )}
@@ -6847,14 +6524,7 @@ export default function App() {
 
                     {unlockError && (
                       <div className="p-3 bg-[#FF6B57]/15 border border-[#FF6B57]/45 rounded-xl flex items-center gap-3 text-xs text-[#FF8A7A] font-mono">
-                        <div className="w-11 h-11 flex items-center justify-center shrink-0">
-                          <SystemSlotImage
-                            slot="dialogos_seguranca"
-                            brandConfig={brandConfig}
-                            overrideSource="comunicacao"
-                            className="w-11 h-11"
-                          />
-                        </div>
+                        <AlertTriangle className="w-4 h-4 shrink-0 text-[#FF8A7A]" />
                         <div className="flex-1">{unlockError}</div>
                       </div>
                     )}
@@ -6982,418 +6652,11 @@ export default function App() {
 
                       {recoveryError && (
                         <div className="p-2.5 bg-[#FF6B57]/15 border border-[#FF6B57]/45 rounded-lg flex items-center gap-2.5 text-xs text-[#FF8A7A]">
-                          <div className="w-9 h-9 flex items-center justify-center shrink-0">
-                            <SystemSlotImage
-                              slot="dialogos_seguranca"
-                              brandConfig={brandConfig}
-                              overrideSource="comunicacao"
-                              className="w-9 h-9"
-                            />
-                          </div>
+                          <AlertTriangle className="w-4 h-4 shrink-0 text-[#FF8A7A]" />
                           <div className="flex-1">{recoveryError}</div>
                         </div>
                       )}
                     </div>
-                  )}
-                </div>
-              )}
-
-              {loginTab === 'cadastro' && (
-                <div className="p-4 sm:p-6 space-y-4 max-h-[75vh] overflow-y-auto">
-                  {cadCriadoResumo ? (
-                    <div className="space-y-4">
-                      <div className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.06] space-y-1.5">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-semibold text-emerald-300">
-                            Link Exclusivo Gerado:
-                          </span>
-                          <span className="font-mono font-bold text-white">
-                            https://{cadCriadoResumo.empresa?.subdominio || normalizarSlugEmpresa(cadNomeEmpresa)}.nyctibi.us
-                          </span>
-                        </div>
-                        <div className="text-sm font-bold text-white pt-1">
-                          Tudo Pronto! Sua Empresa Está na Infraestrutura Híbrida Urutau
-                        </div>
-                        <p className="text-xs text-slate-300">
-                          Os dados da sua empresa ficam isolados em banco gerenciado com backups automáticos e portabilidade integral LGPD sempre disponível no painel.
-                        </p>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSessionVerifiedByServer(true);
-                          setIsSessionLocked(false);
-                          setIsUserAuthenticated(true);
-                          setShowLandingPage(false);
-                          setCadCriadoResumo(null);
-                        }}
-                        className="w-full py-3 rounded-lg btn-turquoise-pill text-xs font-bold cursor-pointer"
-                      >
-                        Entrar no Sistema Agora
-                      </button>
-                    </div>
-                  ) : (
-                    <form
-                      onSubmit={async (e) => {
-                        e.preventDefault();
-                        if (!cadAceiteTermosUso) {
-                          setCadError('É obrigatório ler e aceitar os Termos de Uso e Política de Privacidade (LGPD) para concluir o cadastro.');
-                          return;
-                        }
-                        if (cadTipoCadastro === 'usuario') {
-                          if (!cadNomeEmpresario.trim() || !cadSenha.trim() || (!cadEmail.trim() && !cadWhatsapp.trim())) {
-                            setCadError('Preencha Seu Nome, E-mail ou WhatsApp e Senha.');
-                            return;
-                          }
-                          setCadLoading(true);
-                          setCadError('');
-                          try {
-                            const res = await fetch('/api/auth/register', {
-                              method: 'POST',
-                              headers: { 'Content-Type': 'application/json' },
-                              body: JSON.stringify({
-                                nome: cadNomeEmpresario.trim(),
-                                email: cadEmail.trim(),
-                                telefone: cadWhatsapp.trim(),
-                                senha: cadSenha.trim(),
-                                termsAccepted: true
-                              })
-                            });
-                            const json = await res.json();
-                            if (!res.ok || !json.ok) {
-                              setCadError(json.erro || 'Não foi possível concluir o cadastro.');
-                              return;
-                            }
-                            setPendingApprovalUser(json.usuario || { nome: cadNomeEmpresario.trim(), approval_status: 'pending_approval' });
-                            setCadSenha('');
-                          } catch (err: any) {
-                            setCadError(err.message || 'Falha ao enviar cadastro.');
-                          } finally {
-                            setCadLoading(false);
-                          }
-                          return;
-                        }
-                        if (!cadNomeEmpresa.trim() || !cadNomeEmpresario.trim() || !cadWhatsapp.trim() || !cadSenha.trim()) {
-                          setCadError('Preencha Nome da Empresa, Seu Nome, WhatsApp e Senha.');
-                          return;
-                        }
-                        if (!cadAceiteLgpd) {
-                          setCadError('Confirme a proteção de dados LGPD para continuar.');
-                          return;
-                        }
-                        setCadLoading(true);
-                        setCadError('');
-                        try {
-                          const slugFinal = normalizarSlugEmpresa(cadSubdominioInput || cadNomeEmpresa);
-                          const res = await fetch('/api/erp/onboarding-empresario', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                              nome_empresa: cadNomeEmpresa.trim(),
-                              subdominio: slugFinal,
-                              cor_marca_hex: cadCorMarcaHex,
-                              logo_data_url: cadLogoDataUrl,
-                              nome_empresario: cadNomeEmpresario.trim(),
-                              whatsapp: cadWhatsapp.trim(),
-                              usar_wpp_pessoal_como_bot: true,
-                              whatsapp_bot_empresa: cadWhatsapp.trim(),
-                              email: cadEmail.trim(),
-                              cnpj: cadCnpj.trim(),
-                              senha: cadSenha.trim(),
-                              terms_accepted: true,
-                              termo_lgpd_aceito: true
-                            })
-                          });
-                          const json = await res.json();
-                          if (!res.ok || !json.ok) {
-                            setCadError(json.erro || 'Não foi possível concluir o cadastro.');
-                            return;
-                          }
-                          if (json.empresa?.brand_config) {
-                            handleUpdateBrandConfig(json.empresa.brand_config, false);
-                          }
-                          if (json.empresa?.subdominio) {
-                            setPortalSubdominioInput(json.empresa.subdominio);
-                            localStorage.setItem('urutau_portal_subdominio', json.empresa.subdominio);
-                          }
-                          setPendingApprovalUser(
-                            json.usuario || {
-                              nome: cadNomeEmpresario.trim(),
-                              approval_status: 'pending_approval'
-                            }
-                          );
-                          setCadSenha('');
-                          setSessionVerifiedByServer(false);
-                          setIsUserAuthenticated(false);
-                          setIsSessionLocked(true);
-                        } catch (err: any) {
-                          setCadError(err.message || 'Falha ao cadastrar empresa.');
-                        } finally {
-                          setCadLoading(false);
-                        }
-                      }}
-                      className="space-y-3"
-                    >
-                      <div className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.06] text-[11px] text-slate-200 space-y-1">
-                        <div className="font-bold text-emerald-300">
-                          Link Próprio (.nyctibi.us) + Infraestrutura Híbrida Gerenciada
-                        </div>
-                        <p className="text-slate-300">
-                          Ao cadastrar, você recebe seu endereço exclusivo <strong>{(cadSubdominioInput || normalizarSlugEmpresa(cadNomeEmpresa || 'sua-empresa'))}.nyctibi.us</strong> com backups automáticos e portabilidade LGPD garantida.
-                        </p>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <div>
-                          <label className="block text-xs font-medium text-[#94A3B8] mb-1">
-                            Nome da Empresa *
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            value={cadNomeEmpresa}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setCadNomeEmpresa(val);
-                              if (!cadSubdominioEditadoManual) {
-                                setCadSubdominioInput(normalizarSlugEmpresa(val));
-                              }
-                            }}
-                            placeholder="Ex: Restaurante Amazônia Grill"
-                            className="w-full px-3 py-2 text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-medium text-[#94A3B8] mb-1">
-                            Seu Link Exclusivo (.nyctibi.us) *
-                          </label>
-                          <div className="flex items-center rounded-lg bg-[#070C10] border border-white/[0.08] overflow-hidden">
-                            <input
-                              type="text"
-                              value={cadSubdominioInput || (cadNomeEmpresa ? normalizarSlugEmpresa(cadNomeEmpresa) : '')}
-                              onChange={(e) => {
-                                setCadSubdominioEditadoManual(true);
-                                setCadSubdominioInput(normalizarSlugEmpresa(e.target.value));
-                              }}
-                              placeholder="sua-empresa"
-                              className="flex-1 px-2.5 py-2 text-xs font-mono text-emerald-300 !border-0"
-                            />
-                            <span className="px-2.5 py-2 text-[11px] font-mono text-slate-400 bg-white/[0.03] border-l border-white/[0.06]">
-                              .nyctibi.us
-                            </span>
-                          </div>
-                        </div>
-                        <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-white/[0.02] border border-white/[0.06]">
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="color"
-                              value={cadCorMarcaHex}
-                              onChange={(e) => setCadCorMarcaHex(e.target.value.toUpperCase())}
-                              className="w-7 h-7 rounded cursor-pointer bg-transparent border border-white/10"
-                              title="Cor da marca na tela de login"
-                            />
-                            <span className="text-xs text-slate-300">
-                              Cor e Logo na Tela de Login (<span className="font-mono text-emerald-300">{cadCorMarcaHex}</span>)
-                            </span>
-                          </div>
-                          <label className="px-2.5 py-1 rounded-md bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[11px] font-semibold text-slate-200 cursor-pointer">
-                            {cadLogoDataUrl ? 'Logo Carregada (Trocar)' : 'Enviar Logo da Empresa'}
-                            <input
-                              type="file"
-                              accept="image/*"
-                              className="hidden"
-                              onChange={(e) => {
-                                const file = e.target.files?.[0];
-                                if (!file) return;
-                                const reader = new FileReader();
-                                reader.onload = async () => {
-                                  const url = String(reader.result || '');
-                                  setCadLogoDataUrl(url);
-                                  const ext = await extractColorsFromLogoImage(url);
-                                  if (ext?.dominantHex) setCadCorMarcaHex(ext.dominantHex);
-                                };
-                                reader.readAsDataURL(file);
-                              }}
-                            />
-                          </label>
-                        </div>
-                        <div>
-                          <label className="block text-xs font-medium text-[#94A3B8] mb-1">
-                            Seu Nome (Empresário) *
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            value={cadNomeEmpresario}
-                            onChange={(e) => setCadNomeEmpresario(e.target.value)}
-                            placeholder="Nome completo"
-                            className="w-full px-3 py-2 text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-medium text-[#94A3B8] mb-1">
-                            Seu WhatsApp *
-                          </label>
-                          <input
-                            type="tel"
-                            required
-                            value={cadWhatsapp}
-                            onChange={(e) => setCadWhatsapp(e.target.value)}
-                            placeholder="Ex: 91991122334"
-                            className="w-full px-3 py-2 text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-medium text-[#94A3B8] mb-1">
-                            E-mail do Empresário
-                          </label>
-                          <input
-                            type="email"
-                            value={cadEmail}
-                            onChange={(e) => setCadEmail(e.target.value)}
-                            placeholder="contato@suaempresa.com.br"
-                            className="w-full px-3 py-2 text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-medium text-[#94A3B8] mb-1">
-                            CNPJ / CPF
-                          </label>
-                          <input
-                            type="text"
-                            value={cadCnpj}
-                            onChange={(e) => setCadCnpj(e.target.value)}
-                            placeholder="00.000.000/0001-00"
-                            className="w-full px-3 py-2 text-xs"
-                          />
-                        </div>
-                        <div className="sm:col-span-2">
-                          <label className="block text-xs font-medium text-[#94A3B8] mb-1">
-                            Senha de Acesso *
-                          </label>
-                          <input
-                            type="password"
-                            required
-                            value={cadSenha}
-                            onChange={(e) => setCadSenha(e.target.value)}
-                            placeholder="Mínimo 4 caracteres"
-                            className="w-full px-3 py-2 text-xs font-mono"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="p-3 rounded-xl bg-black/40 border border-white/10 space-y-1.5 text-[11px] text-slate-300">
-                        <div className="font-bold text-[#6EE7B7]">
-                          Armazenamento Gerenciado &amp; Portabilidade LGPD
-                        </div>
-                        <p>
-                          Sua base de dados e arquivos ficam protegidos na infraestrutura híbrida gerenciada do Urutau, com backups automáticos e exportação completa disponível a qualquer momento no painel da empresa.
-                        </p>
-                      </div>
-
-                      <div className="p-3 rounded-xl bg-[#0E1117] border border-white/[0.08] space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] font-semibold text-slate-200">
-                            Tipo de Cadastro
-                          </span>
-                          <div className="inline-flex rounded-lg bg-[#12161F] border border-white/[0.08] p-0.5 text-[11px]">
-                            <button
-                              type="button"
-                              onClick={() => setCadTipoCadastro('empresa')}
-                              className={`px-2.5 py-1 rounded cursor-pointer ${
-                                cadTipoCadastro === 'empresa' ? 'bg-emerald-600 text-white font-semibold' : 'text-slate-400'
-                              }`}
-                            >
-                              Nova Empresa
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setCadTipoCadastro('usuario')}
-                              className={`px-2.5 py-1 rounded cursor-pointer ${
-                                cadTipoCadastro === 'usuario' ? 'bg-emerald-600 text-white font-semibold' : 'text-slate-400'
-                              }`}
-                            >
-                              Colaborador Individual
-                            </button>
-                          </div>
-                        </div>
-
-                        <label className="flex items-start gap-2 text-[11px] text-slate-200 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            required
-                            checked={cadAceiteTermosUso}
-                            onChange={(e) => setCadAceiteTermosUso(e.target.checked)}
-                            className="mt-0.5 accent-[#10B981]"
-                          />
-                          <span>
-                            Li e aceito os{' '}
-                            <button
-                              type="button"
-                              onClick={() => setCadTermosExpandido((prev) => !prev)}
-                              className="underline text-emerald-400 hover:text-emerald-300 font-semibold cursor-pointer"
-                            >
-                              Termos de Uso e Política de Privacidade (LGPD)
-                            </button>
-                            . A data, hora e meu endereço IP serão registrados para auditoria, e meu acesso permanecerá em <strong>Aguardando aprovação do Administrador</strong> até liberação.
-                          </span>
-                        </label>
-
-                        {cadTermosExpandido && (
-                          <div className="p-2.5 rounded-lg bg-[#12161F] border border-white/[0.08] text-[11px] text-slate-400 space-y-1 max-h-32 overflow-y-auto">
-                            <div className="font-semibold text-slate-200">Resumo LGPD (Lei 13.709/2018)</div>
-                            <p>1. Os dados cadastrais são tratados exclusivamente para autenticação, auditoria de acesso e operação multi-empresa.</p>
-                            <p>2. Cada empresa possui isolamento lógico estrito por identificador de tenant (companyId).</p>
-                            <p>3. O aceite registra data/hora UTC e endereço IP de origem no banco de dados.</p>
-                            <p>4. Novos cadastros iniciam em quarentena (pending_approval) e só acessam dados após aprovação explícita.</p>
-                          </div>
-                        )}
-                      </div>
-
-                      {cadTipoCadastro === 'empresa' && (
-                        <label className="flex items-start gap-2 text-[11px] text-slate-300 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={cadAceiteLgpd}
-                            onChange={(e) => setCadAceiteLgpd(e.target.checked)}
-                            className="mt-0.5 accent-[#10B981]"
-                          />
-                          <span>
-                            Autorizo a criação automática da pasta de <strong>Backup de Segurança Protegido pela LGPD (Art. 5º, VI)</strong> no meu Drive em nuvem, podendo alterar a conta vinculada quando desejar.
-                          </span>
-                        </label>
-                      )}
-
-                      {cadError && (
-                        <div className="p-2.5 bg-[#FF6B57]/15 border border-[#FF6B57]/45 rounded-xl flex items-center gap-3 text-xs text-[#FF8A7A]">
-                          <div className="w-11 h-11 flex items-center justify-center shrink-0">
-                            <SystemSlotImage
-                              slot="dialogos_seguranca"
-                              brandConfig={brandConfig}
-                              overrideSource="comunicacao"
-                              className="w-11 h-11"
-                            />
-                          </div>
-                          <div className="flex-1">{cadError}</div>
-                        </div>
-                      )}
-
-                      <button
-                        type="submit"
-                        disabled={cadLoading || !cadAceiteTermosUso}
-                        className="w-full py-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer min-h-[44px]"
-                      >
-                        <FolderPlus className="w-4 h-4" />
-                        <span>
-                          {cadLoading
-                            ? 'Enviando Solicitação de Cadastro...'
-                            : cadTipoCadastro === 'usuario'
-                              ? 'Solicitar Cadastro (Aguardando Aprovação)'
-                              : 'Cadastrar Empresa e Solicitar Aprovação'}
-                        </span>
-                      </button>
-                    </form>
                   )}
                 </div>
               )}

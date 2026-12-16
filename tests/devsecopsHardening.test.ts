@@ -336,3 +336,126 @@ test('5. Prontidao de deploy isolado (Easypanel/Docker) para todos os 12 micross
     walkTs(path.join(svcDir, 'src'));
   }
 });
+
+function rawHttpRequest(
+  port: number,
+  method: string,
+  rawPath: string,
+  body?: Record<string, unknown>,
+  headers: Record<string, string> = {}
+): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const payload = body ? JSON.stringify(body) : '';
+    const req = http.request(
+      {
+        host: '127.0.0.1',
+        port,
+        method,
+        path: rawPath,
+        headers: {
+          ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': String(Buffer.byteLength(payload)) } : {}),
+          ...headers
+        }
+      },
+      (res) => {
+        let data = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => {
+          data += chunk;
+        });
+        res.on('end', () => resolve({ status: res.statusCode || 0, body: data }));
+      }
+    );
+    req.on('error', reject);
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+
+test('6. Bloqueio de auto-cadastro publico (HTTP 403) no server.ts e no governanca-service', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'urutau-auth-block-'));
+  const brokerDir = path.join(tmpDir, 'broker');
+
+  const webServer = await new Promise<http.Server>((resolve) => {
+    const s = webShellApp.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const govApp = createGovernancaApp(
+    new GovernancaService(new GovernancaDatabase(path.join(tmpDir, 'gov.json')), new GovernancaDurableBrokerClient(brokerDir, 50))
+  );
+  const govServer = await new Promise<http.Server>((resolve) => {
+    const s = govApp.listen(0, '127.0.0.1', () => resolve(s));
+  });
+
+  try {
+    const webAddr = webServer.address();
+    const govAddr = govServer.address();
+    assert.ok(webAddr && typeof webAddr === 'object');
+    assert.ok(govAddr && typeof govAddr === 'object');
+
+    for (const signupPath of ['/register', '/signup', '/api/auth/register', '/api/auth/signup', '/api/erp/onboarding-empresario']) {
+      const res = await rawHttpRequest(webAddr.port, 'POST', signupPath, { nome: 'Teste' });
+      assert.equal(res.status, 403, `web-shell deve bloquear ${signupPath} com HTTP 403`);
+    }
+
+    for (const govBlockedPath of ['/register', '/signup', '/api/auth/register', '/api/auth/signup']) {
+      const res = await rawHttpRequest(govAddr.port, 'POST', govBlockedPath, { nome: 'Teste' });
+      assert.equal(res.status, 403, `governanca-service deve bloquear ${govBlockedPath} com HTTP 403`);
+    }
+
+    // Sem cabecalhos administrativos autenticados, registrar trabalhador/empresa deve retornar 403
+    const unauthWorker = await rawHttpRequest(govAddr.port, 'POST', '/governanca/trabalhadores/registrar', {
+      nome: 'Sem Admin',
+      cpf: '11122233344',
+      telefone: '11999990000'
+    });
+    assert.equal(unauthWorker.status, 403, 'governanca-service deve exigir admin autenticado para registrar trabalhador');
+
+    const unauthCompany = await rawHttpRequest(govAddr.port, 'POST', '/governanca/empresas/registrar', {
+      razao_social: 'Empresa Teste',
+      nome_fantasia: 'Teste',
+      cnpj: '12345678000199'
+    });
+    assert.equal(unauthCompany.status, 403, 'governanca-service deve exigir admin autenticado para registrar empresa');
+
+    // Com cabecalhos administrativos autenticados, a criacao interna continua funcionando
+    const authWorker = await rawHttpRequest(
+      govAddr.port,
+      'POST',
+      '/governanca/trabalhadores/registrar',
+      {
+        nome: 'Colaborador Admin',
+        email: 'colaborador@empresa.com',
+        cpf: '11122233344',
+        telefone: '11999990000'
+      },
+      { 'x-user-role': 'admin_master', 'x-user-id': '1' }
+    );
+    assert.equal(authWorker.status, 201, 'governanca-service deve permitir criacao interna por admin autenticado');
+  } finally {
+    await new Promise<void>((resolve) => webServer.close(() => resolve()));
+    await new Promise<void>((resolve) => govServer.close(() => resolve()));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('7. Remocao total de logos estaticas, paineis e uploads de logo', async () => {
+  const removedPaths = [
+    'public/favicon.svg',
+    'public/icons/icon.svg',
+    'src/server/services/dynamicBrandingService.ts',
+    'src/components/DynamicBrandingUploadPanel.tsx',
+    'src/shared/hooks/useDynamicBranding.ts'
+  ];
+
+  for (const rel of removedPaths) {
+    assert.equal(fs.existsSync(path.join(ROOT_DIR, rel)), false, `${rel} deveria ter sido removido`);
+  }
+
+  const { normalizeUploadAssetType } = await import('../src/server/services/hybridStorageService.ts');
+  assert.equal(normalizeUploadAssetType('brand_logo'), null, 'brand_logo nao pode ser aceito no storage');
+  assert.equal(normalizeUploadAssetType('logo'), null, 'logo nao pode ser aceito no storage');
+  assert.equal(normalizeUploadAssetType('company_logo'), null, 'company_logo nao pode ser aceito no storage');
+  assert.equal(normalizeUploadAssetType('global_logo'), null, 'global_logo nao pode ser aceito no storage');
+  assert.equal(normalizeUploadAssetType('menu_photo'), 'product_photo', 'uploads operacionais continuam validos');
+});
+

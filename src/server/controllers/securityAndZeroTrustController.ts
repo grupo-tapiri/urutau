@@ -177,7 +177,6 @@ const ROOT_DIR = path.resolve(__dirname, '../../..');
 const PUBLIC_API_EXACT_PATHS = new Set<string>([
   '/api/health',
   '/api/lan/ping',
-  '/api/branding/effective',
   '/api/public/bootstrap-branding',
   '/api/public/empresa-portal',
   '/api/v31/auth/desbloquear',
@@ -187,14 +186,20 @@ const PUBLIC_API_EXACT_PATHS = new Set<string>([
   '/api/v50/auth/setup-status',
   '/api/v50/auth/solicitar-token-wpp',
   '/api/v50/auth/validar-token-wpp',
-  '/api/auth/register',
-  '/api/erp/onboarding-empresario',
   '/api/lgpd/google-sheets/opcoes-publicas',
   '/api/erp/vps-codigo-instalacao-zero',
   '/api/webhooks/pagamentos',
   '/api/system/staging/status',
   '/api/system/staging/reset',
   '/api/motors/health'
+]);
+
+const DISABLED_PUBLIC_SIGNUP_PATHS = new Set<string>([
+  '/api/auth/register',
+  '/api/auth/signup',
+  '/api/register',
+  '/api/signup',
+  '/api/erp/onboarding-empresario'
 ]);
 
 const PUBLIC_API_PREFIXES = ['/api/storage/signed/'];
@@ -336,6 +341,14 @@ export function registerZeroTrustMiddlewareAndRoutes(params: {
 
   app.use('/api', async (req: Request, res: Response, next: NextFunction) => {
     const fullPath = `/api${req.path === '/' ? '' : req.path}`;
+    if (DISABLED_PUBLIC_SIGNUP_PATHS.has(fullPath)) {
+      res.status(403).json({
+        ok: false,
+        codigo: 'CADASTRO_PUBLICO_DESATIVADO',
+        erro: 'O auto-cadastro publico esta desativado. Novos usuarios so podem ser criados internamente por administradores autenticados.'
+      });
+      return;
+    }
     if (
       PUBLIC_API_EXACT_PATHS.has(fullPath) ||
       PUBLIC_API_PREFIXES.some((prefix) => fullPath.startsWith(prefix))
@@ -462,7 +475,6 @@ export function registerZeroTrustMiddlewareAndRoutes(params: {
             subdominio: e.subdominio || e.slug_portal || '',
             slug_portal: e.slug_portal || '',
             cor_primaria: e.cor_primaria || '#10B981',
-            logo_url: e.logo_url || '',
             brand_config: e.brand_config || null
           }))
       : [];

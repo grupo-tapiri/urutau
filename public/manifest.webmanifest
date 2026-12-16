@@ -14,14 +14,6 @@
     "productivity",
     "finance"
   ],
-  "icons": [
-    {
-      "src": "/icons/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
-    }
-  ],
   "shortcuts": [
     {
       "name": "PDV & Comandas (Online/Wi-Fi)",
